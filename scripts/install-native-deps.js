@@ -75,7 +75,8 @@ function writeLinuxFallbackModule(moduleName, contents) {
   const modulePath = path.join(node_modules, moduleName);
   if (!fs.existsSync(path.join(modulePath, 'package.json'))) return;
   const mainPath = path.join(modulePath, 'main.js');
-  if (!fs.existsSync(mainPath)) {
+  const hasNativeBinary = fs.readdirSync(modulePath).some(file => file.endsWith('.node'));
+  if (!hasNativeBinary) {
     log_info(`Installing Linux JavaScript fallback for ${moduleName}`);
     fs.writeFileSync(mainPath, contents);
   }
