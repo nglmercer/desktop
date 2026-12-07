@@ -720,6 +720,12 @@ export class SourcesService extends StatefulService<ISourcesState> {
       { description: 'Collab Cam', value: 'mediasoupconnector' },
       { description: 'Application Audio Capture (BETA)', value: 'wasapi_process_output_capture' },
       { description: 'Spout2 capture', value: 'spout_capture' },
+      { description: 'Audio Input Capture (ALSA)', value: 'alsa_input_capture' },
+      { description: 'Audio Input Capture (PulseAudio)', value: 'pulse_input_capture' },
+      { description: 'Audio Output Capture (PulseAudio)', value: 'pulse_output_capture' },
+      { description: 'Video Capture Device', value: 'v4l2_input' },
+      { description: 'Screen Capture', value: 'xshm_input_v2' },
+      { description: 'Window Capture', value: 'xcomposite_input' },
     ];
 
     const availableAllowlistedTypes = allowlistedTypes.filter(type =>
