@@ -14,5 +14,11 @@
   "Audio Input Capture": "Audio Input Capture",
   "Audio Output Capture": "Audio Output Capture",
   "Blackmagic Device": "Blackmagic Device",
-  "NDI Source": "NDI Source"
+  "NDI Source": "NDI Source",
+  "Advanced Settings": "Advanced Settings",
+  "Crop Top": "Crop Top",
+  "Crop Left": "Crop Left",
+  "Crop Right": "Crop Right",
+  "Crop Bottom": "Crop Bottom",
+  "X Server": "X Server"
 }
