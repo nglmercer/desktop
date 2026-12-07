@@ -65,6 +65,17 @@ async function validateSources(report) {
     ['color_source_v3', { width: 320, height: 180, color: 0xff00ff00 }],
     ['image_source', { file: pngPath }],
     ['text_ft2_source_v2', { text: 'Linux validation' }],
+    [
+      'browser_source',
+      {
+        url:
+          'data:text/html,%3Chtml%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3A%23ff0000%22%3E%3C%2Fbody%3E%3C%2Fhtml%3E',
+        width: 320,
+        height: 180,
+        fps: 30,
+        shutdown: false,
+      },
+    ],
   ];
 
   if (process.env.DISPLAY) {
@@ -347,14 +358,20 @@ async function main() {
       ? osn.NodeObs.OBS_API_getModuleLoadFailures()
       : [];
     // decklink is optional hardware support and cannot initialize without the
-    // proprietary Blackmagic driver library, so it is not a baseline failure.
-    const moduleFailures = allModuleFailures.filter(failure => failure.module !== 'decklink');
-    const optionalModuleFailures = allModuleFailures.filter(
-      failure => failure.module === 'decklink',
+    // proprietary Blackmagic driver library. libvk_swiftshader is a CEF runtime
+    // dependency, not an OBS plugin; libobs already excludes the other CEF
+    // runtime libraries but does not know this newer filename.
+    const nonPluginRuntimeModules = ['decklink', 'libvk_swiftshader'];
+    const moduleFailures = allModuleFailures.filter(
+      failure => !nonPluginRuntimeModules.includes(failure.module),
+    );
+    const optionalModuleFailures = allModuleFailures.filter(failure =>
+      nonPluginRuntimeModules.includes(failure.module),
     );
 
     const requiredInputTypes = [
       'alsa_input_capture',
+      'browser_source',
       'pulse_input_capture',
       'pulse_output_capture',
       'v4l2_input',

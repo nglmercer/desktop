@@ -44,10 +44,13 @@ no additional action is required to install native modules.
 #### Linux native modules
 
 Linux does not currently have the same set of published prebuilt native modules
-as Windows and macOS. Crash reporting and global hotkeys are disabled when their
-native modules are unavailable. `obs-studio-node` can be supplied from a locally
-built Linux package by setting `SLOBS_OSN_LINUX_ARCHIVE` to a `.tar.gz` file or
-HTTPS URL before installing it:
+as Windows and macOS. Crash reporting is disabled when its native module is
+unavailable. Global hotkeys use `uiohook-napi` on X11/XWayland; Wayland does
+not expose truly global input hooks to applications. Browser sources require
+the Linux `obs-studio-node` archive to contain `obs-browser`, its helper
+executable, and the matching CEF runtime. `obs-studio-node` can be supplied
+from a locally built Linux package by setting `SLOBS_OSN_LINUX_ARCHIVE` to a
+`.tar.gz` file or HTTPS URL before installing it:
 
 ```
 yarn install
