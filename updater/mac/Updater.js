@@ -22,11 +22,19 @@ class Updater {
   }
 
   run() {
+    if (process.platform === 'linux' && !process.env.APPIMAGE) {
+      // electron-updater's Linux backend supports AppImage only. Development,
+      // tar.gz, and system-package installs must start without trying to update.
+      this.startApp();
+      this.finished = true;
+      return;
+    }
+
     const osVersion = require('os').release();
     // Darwin 21 == macOS 12 (Monterey), the minimum supported by Electron 38+.
     // Anything below this cannot launch the app, so refuse the update rather than
     // let the user install a build their OS will not run.
-    if (osVersion && Number(osVersion.substring(0, 2)) < 21) {
+    if (process.platform === 'darwin' && osVersion && Number(osVersion.substring(0, 2)) < 21) {
       dialog.showMessageBoxSync({
         message:
           'Streamlabs Desktop requires macOS 12 (Monterey) or later. Your version of macOS is no longer supported, so this update cannot be installed.',

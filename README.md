@@ -44,13 +44,15 @@ no additional action is required to install native modules.
 #### Linux native modules
 
 Linux does not currently have the same set of published prebuilt native modules
-as Windows and macOS. Crash reporting is disabled when its native module is
-unavailable. Global hotkeys use `uiohook-napi` on X11/XWayland; Wayland does
-not expose truly global input hooks to applications. Browser sources require
-the Linux `obs-studio-node` archive to contain `obs-browser`, its helper
-executable, and the matching CEF runtime. `obs-studio-node` can be supplied
-from a locally built Linux package by setting `SLOBS_OSN_LINUX_ARCHIVE` to a
-`.tar.gz` file or HTTPS URL before installing it:
+as Windows and macOS. The Linux crash-handler process is compiled locally by
+`install-native-deps.js`; `obs64` crash reports additionally require an
+`obs-studio-node` package built with upstream Crashpad support. Global hotkeys
+use `uiohook-napi` on X11/XWayland; Wayland does not expose truly global input
+hooks to applications. Browser sources require the Linux `obs-studio-node`
+archive to contain `obs-browser`, its helper executable, and the matching CEF
+runtime. `obs-studio-node` can be supplied from a locally built Linux package
+by setting `SLOBS_OSN_LINUX_ARCHIVE` to a `.tar.gz` file or HTTPS URL before
+installing it:
 
 ```
 yarn install
@@ -69,6 +71,19 @@ yarn validate:osn-linux
 
 The Linux validation path is intended for X11/XWayland development. It is not yet
 a supported production Linux distribution path.
+
+Linux packaging uses electron-builder and produces an AppImage:
+
+```
+yarn compile:production
+yarn package:linux
+```
+
+The AppImage target is also the only Linux artifact supported by
+`electron-updater`. Unpacked development builds and system-package installs skip
+the updater and start the application directly. Publishing still requires a
+compatible generic-update feed; the existing feed configuration is not guaranteed
+to contain Linux AppImage update metadata.
 
 On Wayland desktops, the Electron UI runs in XWayland by default because OBS
 preview embedding requires an X11 window handle that can be shared with the

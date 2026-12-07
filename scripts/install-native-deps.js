@@ -17,14 +17,14 @@ function log_error(msg) {
   sh.echo(colors.red(`ERROR: ${msg}`));
 }
 
-function executeCmd(cmd, options) {
+function executeCmd(cmd, options = {}) {
   // Default is to exit on failure
   if (options.exit == null) options.exit = true;
 
   const result = options.silent ? sh.exec(cmd, { silent: true }) : sh.exec(cmd);
 
   if (result.code !== 0) {
-    error(`Command Failed >>> ${cmd}`);
+    log_error(`Command Failed >>> ${cmd}`);
     if (options.exit) {
       sh.exit(1);
     } else {
@@ -69,7 +69,6 @@ function downloadFile(srcUrl, dstPath) {
       .catch(e => reject(e));
   });
 }
-
 
 function writeLinuxFallbackModule(moduleName, contents) {
   const modulePath = path.join(node_modules, moduleName);
@@ -119,6 +118,28 @@ exports.getFontInfo = function getFontInfo(fontPath) {
 };
 `,
   );
+}
+
+function installLinuxCrashHandler() {
+  const modulePath = path.join(node_modules, 'crash-handler');
+  if (!fs.existsSync(path.join(modulePath, 'package.json'))) return;
+
+  const sourcePath = path.join(
+    projectRoot,
+    'scripts',
+    'linux-crash-handler',
+    'crash-handler-process.cpp',
+  );
+  const binaryPath = path.join(modulePath, 'crash-handler-process');
+  log_info('Building Linux crash-handler-process');
+  executeCmd(
+    `g++ -std=c++17 -O2 -Wall -Wextra -Werror ${shellQuote(sourcePath)} -o ${shellQuote(
+      binaryPath,
+    )}`,
+  );
+
+  const wrapperPath = path.join(projectRoot, 'scripts', 'linux-crash-handler', 'main.js');
+  fs.copyFileSync(wrapperPath, path.join(modulePath, 'main.js'));
 }
 
 async function installLinuxObsStudioNode() {
@@ -229,6 +250,7 @@ async function runScript() {
 
     if (os === 'linux64') {
       installLinuxFontFallbacks();
+      installLinuxCrashHandler();
       await installLinuxObsStudioNode();
     }
 

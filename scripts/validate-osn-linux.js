@@ -345,7 +345,7 @@ async function main() {
       language: 'en-US',
       appDataPath: appData,
       version: process.env.SLOBS_VERSION || '0.0.0-dev',
-      crashServerUrl: '',
+      crashServerUrl: process.env.SLOBS_OSN_CRASH_SERVER_URL || '',
     });
 
     if (initResult !== 0) {

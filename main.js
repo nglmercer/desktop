@@ -919,7 +919,7 @@ app.on('ready', () => {
     !process.argv.includes('--skip-update') &&
     (process.env.NODE_ENV === 'production' || process.env.SLOBS_FORCE_AUTO_UPDATE)
   ) {
-    // Windows uses our custom update, Mac uses electron-updater
+    // Windows uses our custom updater; macOS and Linux AppImage use electron-updater
     if (process.platform === 'win32') {
       const updateInfo = {
         baseUrl: 'https://slobs-cdn.streamlabs.com',
