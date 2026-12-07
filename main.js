@@ -36,8 +36,11 @@ if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH !== '
   }
 }
 
-if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_PARENT_PID) {
+if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH === '1') {
   const launcherPid = Number(process.env.SLOBS_LINUX_OZONE_PARENT_PID);
+  delete process.env.SLOBS_LINUX_OZONE_RELAUNCH;
+  delete process.env.SLOBS_LINUX_OZONE_PARENT_PID;
+
   if (Number.isInteger(launcherPid) && launcherPid > 0) {
     setInterval(() => {
       if (process.ppid !== launcherPid) process.exit(0);
