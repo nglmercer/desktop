@@ -54,9 +54,7 @@ class Updater {
     autoUpdater.checkForUpdates().catch(() => {
       // This usually means there is no internet connection.
       // In this case, we shouldn't prevent starting the app.
-      this.startApp();
-      this.finished = true;
-      if (this.browserWindow) this.browserWindow.close();
+      this.finishAndStartApp();
     });
   }
 
@@ -73,9 +71,7 @@ class Updater {
 
     autoUpdater.on('update-not-available', () => {
       console.log('Updater: Update not found');
-      this.startApp();
-      this.finished = true;
-      if (this.browserWindow) this.browserWindow.close();
+      this.finishAndStartApp();
     });
 
     autoUpdater.on('download-progress', progress => {
@@ -98,6 +94,12 @@ class Updater {
 
     autoUpdater.on('error', error => {
       console.log('Updater: Error', error);
+      if (process.platform === 'linux') {
+        // A failed AppImage replacement must not make the installed version
+        // unusable. Continue with the version that is already running.
+        this.finishAndStartApp();
+        return;
+      }
       this.updateState.error = true;
       this.pushState();
     });
@@ -105,6 +107,13 @@ class Updater {
     ipcMain.on('autoUpdate-getState', () => {
       this.pushState();
     });
+  }
+
+  finishAndStartApp() {
+    if (this.finished) return;
+    this.finished = true;
+    this.startApp();
+    if (this.browserWindow) this.browserWindow.close();
   }
 
   initWindow() {
