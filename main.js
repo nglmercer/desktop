@@ -11,7 +11,11 @@ if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH !== '
       [`--ozone-platform=${requestedPlatform}`, ...process.argv.slice(1)],
       {
         stdio: 'inherit',
-        env: { ...process.env, SLOBS_LINUX_OZONE_RELAUNCH: '1' },
+        env: {
+          ...process.env,
+          SLOBS_LINUX_OZONE_RELAUNCH: '1',
+          SLOBS_LINUX_OZONE_PARENT_PID: String(process.pid),
+        },
       },
     );
     child.on('error', () => process.exit(1));
@@ -20,6 +24,15 @@ if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH !== '
       else process.exit(code || 0);
     });
     return;
+  }
+}
+
+if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_PARENT_PID) {
+  const launcherPid = Number(process.env.SLOBS_LINUX_OZONE_PARENT_PID);
+  if (Number.isInteger(launcherPid) && launcherPid > 0) {
+    setInterval(() => {
+      if (process.ppid !== launcherPid) process.exit(0);
+    }, 500).unref();
   }
 }
 
