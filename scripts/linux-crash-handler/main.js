@@ -3,18 +3,67 @@
 const fs = require('fs');
 const { spawn } = require('child_process');
 
-let socketName = '';
+const transientOpenErrors = new Set(['ENOENT', 'ENXIO']);
+const maxFlushAttempts = 200;
 
-function writeMessage(buffer) {
+let socketName = '';
+let pendingMessages = [];
+let flushTimer = null;
+let flushAttempts = 0;
+
+function tryWriteMessage(buffer) {
+  let fd;
   try {
-    const fd = fs.openSync(socketName, 'w');
-    try {
-      fs.writeSync(fd, buffer, 0, buffer.length, null);
-    } finally {
-      fs.closeSync(fd);
-    }
+    fd = fs.openSync(socketName, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
+  } catch (error) {
+    if (transientOpenErrors.has(error.code)) return false;
+    console.warn('[crash-handler] Failed to open IPC FIFO', error);
+    return true;
+  }
+
+  try {
+    if (!fs.fstatSync(fd).isFIFO()) return false;
+    fs.writeSync(fd, buffer, 0, buffer.length, null);
   } catch (error) {
     console.warn('[crash-handler] Failed to write message', error);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
+function flushPendingMessages() {
+  flushTimer = null;
+
+  while (pendingMessages.length) {
+    if (!tryWriteMessage(pendingMessages[0])) {
+      flushAttempts += 1;
+      if (flushAttempts >= maxFlushAttempts) {
+        console.warn('[crash-handler] Dropping messages because the IPC FIFO did not become ready');
+        pendingMessages = [];
+        flushAttempts = 0;
+        return;
+      }
+      scheduleFlush();
+      return;
+    }
+    pendingMessages.shift();
+  }
+
+  flushAttempts = 0;
+}
+
+function scheduleFlush() {
+  if (flushTimer) return;
+  flushTimer = setTimeout(flushPendingMessages, 25);
+  if (flushTimer.unref) flushTimer.unref();
+}
+
+function writeMessage(buffer) {
+  const message = Buffer.from(buffer);
+  if (pendingMessages.length || !tryWriteMessage(message)) {
+    pendingMessages.push(message);
+    scheduleFlush();
   }
 }
 
