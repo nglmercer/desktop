@@ -151,7 +151,7 @@ export class RecordingModeService extends PersistentStatefulService<IRecordingMo
 
     const item = this.scenesService.views.activeScene.createAndAddSource(
       'Webcam',
-      byOS({ [OS.Windows]: 'dshow_input', [OS.Mac]: 'macos_avcapture' }),
+      byOS({ [OS.Windows]: 'dshow_input', [OS.Mac]: 'macos_avcapture', [OS.Linux]: 'v4l2_input' }),
     );
 
     let sub = this.sourcesService.sourceUpdated.subscribe(s => {

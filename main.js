@@ -442,7 +442,13 @@ async function startApp() {
     return;
   }
 
-  const crashHandler = require('crash-handler');
+  let crashHandler = null;
+  try {
+    crashHandler = require('crash-handler');
+  } catch (e) {
+    if (process.platform !== 'linux') throw e;
+    console.warn('crash-handler is unavailable on Linux; crash reporting is disabled');
+  }
   const isDevMode = process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test';
   const crashHandlerLogPath = app.getPath('userData');
 
@@ -464,21 +470,23 @@ async function startApp() {
 
   await bundleUpdater(__dirname);
 
-  crashHandler.startCrashHandler(
-    app.getAppPath(),
-    process.env.SLOBS_VERSION,
-    isDevMode.toString(),
-    crashHandlerLogPath,
-    process.env.IPC_UUID,
-  );
-  crashHandler.registerProcess(pid, false);
+  if (crashHandler) {
+    crashHandler.startCrashHandler(
+      app.getAppPath(),
+      process.env.SLOBS_VERSION,
+      isDevMode.toString(),
+      crashHandlerLogPath,
+      process.env.IPC_UUID,
+    );
+    crashHandler.registerProcess(pid, false);
+  }
 
   ipcMain.on('register-in-crash-handler', (event, arg) => {
-    crashHandler.registerProcess(arg.pid, arg.critical);
+    if (crashHandler) crashHandler.registerProcess(arg.pid, arg.critical);
   });
 
   ipcMain.on('unregister-in-crash-handler', (event, arg) => {
-    crashHandler.unregisterProcess(arg.pid);
+    if (crashHandler) crashHandler.unregisterProcess(arg.pid);
   });
 
   remote.initialize();

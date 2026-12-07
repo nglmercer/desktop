@@ -6,7 +6,8 @@ Simple, powerful, and efficient live streaming software built on Electron and OB
 
 ![Streamlabs Desktop](https://slobs-cdn.streamlabs.com/media/streamlabs-desktop_1920x1050.png)
 
-This application currently only supports OSX 10.14+ and 64-bit Windows.
+This application currently supports OSX 10.14+ and 64-bit Windows. Linux support
+is experimental and currently intended for development validation only.
 
 ## Dependencies
 
@@ -39,6 +40,29 @@ Streamlabs Desktop uses several native C++ modules. These are NPM modules
 that live in separate repositories, and are automatically installed as prebuilt
 binaries by Yarn. If you are not doing any development on these native modules,
 no additional action is required to install native modules.
+
+#### Linux native modules
+
+Linux does not currently have the same set of published prebuilt native modules
+as Windows and macOS. Crash reporting and global hotkeys are disabled when their
+native modules are unavailable. `obs-studio-node` can be supplied from a locally
+built Linux package by setting `SLOBS_OSN_LINUX_ARCHIVE` to a `.tar.gz` file or
+HTTP(S) URL before running `yarn install`:
+
+```
+export SLOBS_OSN_LINUX_ARCHIVE=/path/to/osn-linux64.tar.gz
+yarn install
+```
+
+After installation, validate the package's IPC server startup, OBS initialization,
+Linux source registration, and x264 encoder registration with:
+
+```
+yarn validate:osn-linux
+```
+
+The Linux validation path is intended for X11/XWayland development. It is not yet
+a supported production Linux distribution path.
 
 ## Installation
 

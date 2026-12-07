@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const stream = require('stream');
 
-const node_modules = path.join(process.cwd(), 'node_modules');
+const projectRoot = process.cwd();
+const node_modules = path.join(projectRoot, 'node_modules');
 
 const fetch = require('node-fetch');
 
@@ -65,6 +66,36 @@ function downloadFile(srcUrl, dstPath) {
   });
 }
 
+async function installLinuxObsStudioNode() {
+  const archive = process.env.SLOBS_OSN_LINUX_ARCHIVE;
+  if (!archive) {
+    log_info(
+      'SLOBS_OSN_LINUX_ARCHIVE is not set; leaving the obs-studio-node placeholder package unchanged.',
+    );
+    return;
+  }
+
+  sh.rm('-rf', path.join(node_modules, 'obs-studio-node'));
+
+  const fileName = path.basename(archive);
+  const filePath = path.join(process.cwd(), fileName);
+
+  if (/^https?:\/\//.test(archive)) {
+    log_info(`Downloading ${fileName}`);
+    await downloadFile(archive, filePath);
+  } else {
+    fs.copyFileSync(path.resolve(projectRoot, archive), filePath);
+  }
+
+  log_info(`Installing ${fileName}`);
+  executeCmd(`tar -xzvf ${fileName}`, { silent: true });
+  sh.rm(fileName);
+
+  if (!fs.existsSync(path.join(node_modules, 'obs-studio-node', 'package.json'))) {
+    throw new Error(`${archive} did not contain an obs-studio-node package`);
+  }
+}
+
 async function runScript() {
   colors.blue('----Streamlabs Desktop native dependecies installation----');
 
@@ -90,6 +121,11 @@ async function runScript() {
       } else {
         throw 'CPU architecture not supported.';
       }
+    } else if (process.platform === 'linux') {
+      if (process.arch !== 'x64') {
+        throw 'CPU architecture not supported.';
+      }
+      os = 'linux64';
     } else {
       throw 'Platform not supported.';
     }
@@ -132,6 +168,10 @@ async function runScript() {
         sh.rm(fileName);
       });
     await Promise.all(promises);
+
+    if (os === 'linux64') {
+      await installLinuxObsStudioNode();
+    }
 
     if (process.platform === 'win32') {
       sh.cd('../scripts');

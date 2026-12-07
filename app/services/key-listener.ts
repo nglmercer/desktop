@@ -41,7 +41,19 @@ export class KeyListenerService extends Service {
   hookStarted = false;
 
   init() {
-    this.libuiohook = remote.require('node-libuiohook');
+    try {
+      this.libuiohook = remote.require('node-libuiohook');
+    } catch (e: unknown) {
+      if (process.platform !== 'linux') throw e;
+      console.warn('node-libuiohook is unavailable on Linux; global hotkeys are disabled');
+      this.libuiohook = {
+        registerCallback: () => false,
+        unregisterCallback: () => {},
+        unregisterAllCallbacks: () => {},
+        startHook: () => {},
+        stopHook: () => {},
+      };
+    }
   }
 
   unregisterAll(namespace = 'global') {

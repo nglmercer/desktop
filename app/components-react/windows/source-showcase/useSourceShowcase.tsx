@@ -92,7 +92,7 @@ export class SourceShowcaseController {
   }
 
   selectStreamlabel() {
-    this.selectSource(byOS({ [OS.Windows]: 'text_gdiplus', [OS.Mac]: 'text_ft2_source' }), {
+    this.selectSource(byOS({ [OS.Windows]: 'text_gdiplus', [OS.Mac]: 'text_ft2_source', [OS.Linux]: 'text_ft2_source' }), {
       propertiesManager: 'streamlabels',
     });
   }
