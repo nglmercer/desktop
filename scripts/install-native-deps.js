@@ -70,6 +70,49 @@ function downloadFile(srcUrl, dstPath) {
   });
 }
 
+
+function writeLinuxFallbackModule(moduleName, contents) {
+  const modulePath = path.join(node_modules, moduleName);
+  if (!fs.existsSync(path.join(modulePath, 'package.json'))) return;
+  const mainPath = path.join(modulePath, 'main.js');
+  if (!fs.existsSync(mainPath)) {
+    log_info(`Installing Linux JavaScript fallback for ${moduleName}`);
+    fs.writeFileSync(mainPath, contents);
+  }
+}
+
+function installLinuxFontFallbacks() {
+  writeLinuxFallbackModule(
+    'font-manager',
+    `const cp = require('child_process');
+exports.getAvailableFonts = function getAvailableFonts(callback) {
+  cp.exec('fc-list --format "%{family}|%{style}|%{file}|%{weight}|%{slant}|%{spacing}\\n"', (error, stdout) => {
+    if (error) return callback([]);
+    const fonts = stdout.split('\\n').filter(Boolean).map(line => {
+      const [family, style, file, weight, slant, spacing] = line.split('|');
+      return {
+        path: file || '', postscriptName: (family || '').replace(/\\s/g, ''),
+        family: family || 'Unknown', style: style || 'Regular', weight: Number(weight) || 400,
+        width: 5, italic: slant === '100', oblique: false, monospace: spacing === '100',
+      };
+    });
+    callback(fonts);
+  });
+};
+exports.findFont = function findFont(descriptor, callback) { callback(null); };
+exports.findFonts = function findFonts(descriptor, callback) { callback([]); };
+exports.substituteFont = function substituteFont(postscriptName, text, callback) { callback(null); };
+`,
+  );
+  writeLinuxFallbackModule(
+    'node-fontinfo',
+    `exports.getFontInfo = function getFontInfo() {
+  return null;
+};
+`,
+  );
+}
+
 async function installLinuxObsStudioNode() {
   const archive = process.env.SLOBS_OSN_LINUX_ARCHIVE;
   if (!archive) {
@@ -177,6 +220,7 @@ async function runScript() {
     await Promise.all(promises);
 
     if (os === 'linux64') {
+      installLinuxFontFallbacks();
       await installLinuxObsStudioNode();
     }
 

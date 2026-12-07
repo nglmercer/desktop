@@ -98,6 +98,12 @@ const semver = require('semver');
 const windowStateKeeper = require('electron-window-state');
 const pid = require('process').pid;
 
+if (process.platform === 'linux' && process.env.SLOBS_LINUX_SOFTWARE_RENDERING !== 'false') {
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+}
+
 app.commandLine.appendSwitch('force-ui-direction', 'ltr');
 app.commandLine.appendSwitch(
   'ignore-connections-limit',
