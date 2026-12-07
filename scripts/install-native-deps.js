@@ -92,7 +92,7 @@ exports.getAvailableFonts = function getAvailableFonts(callback) {
       const [family, style, file, weight, slant, spacing] = line.split('|');
       return {
         path: file || '', postscriptName: (family || '').replace(/\\s/g, ''),
-        family: family || 'Unknown', style: style || 'Regular', weight: Number(weight) || 400,
+        family: family || 'Unknown', style: style || 'Regular', weight: Number(weight) >= 200 ? 700 : 400,
         width: 5, italic: slant === '100', oblique: false, monospace: spacing === '100',
       };
     });
@@ -106,8 +106,15 @@ exports.substituteFont = function substituteFont(postscriptName, text, callback)
   );
   writeLinuxFallbackModule(
     'node-fontinfo',
-    `exports.getFontInfo = function getFontInfo() {
-  return null;
+    `const cp = require('child_process');
+exports.getFontInfo = function getFontInfo(fontPath) {
+  try {
+    const out = cp.execFileSync('fc-scan', ['--format', '%{family}\n%{slant}\n%{weight}', fontPath], { encoding: 'utf8' });
+    const [family, slant, weight] = out.split('\n');
+    return { family_name: family || 'Unknown', italic: slant === '100', bold: Number(weight) >= 200 };
+  } catch (e) {
+    return null;
+  }
 };
 `,
   );
