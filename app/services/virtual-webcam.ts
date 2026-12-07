@@ -108,6 +108,9 @@ export class VirtualWebcamService extends PersistentStatefulService<IVirtualWebc
       [OS.Windows]: () => {
         this.setInstallStatus();
       },
+      [OS.Linux]: () => {
+        this.setInstallStatus();
+      },
       [OS.Mac]: () => {
         const result = obs.NodeObs.OBS_service_isVirtualCamPluginInstalled();
         if (result === obs.EVcamInstalledStatus.Installed) {
@@ -143,6 +146,11 @@ export class VirtualWebcamService extends PersistentStatefulService<IVirtualWebc
     byOS({
       [OS.Windows]: () => {
         errorMessage = $t('Unable to start virtual camera.');
+      },
+      [OS.Linux]: () => {
+        errorMessage = $t(
+          'Unable to start virtual camera. Make sure the v4l2loopback device is loaded and writable.',
+        );
       },
       [OS.Mac]: () => {
         const darwinVersion = os.release().split('.')[0]; // Extract the major version number
@@ -252,6 +260,9 @@ export class VirtualWebcamService extends PersistentStatefulService<IVirtualWebc
 
         this.setInstallStatus();
       },
+      [OS.Linux]: () => {
+        this.setInstallStatus();
+      },
       [OS.Mac]: () => {
         this.signalsService.addCallback(this.handleSignalOutput);
 
@@ -273,6 +284,11 @@ export class VirtualWebcamService extends PersistentStatefulService<IVirtualWebc
 
   @ExecuteInWorkerProcess()
   uninstall() {
+    if (process.platform === 'linux') {
+      this.setInstallStatus();
+      return;
+    }
+
     const errorCode = obs.NodeObs.OBS_service_uninstallVirtualCamPlugin();
     if (errorCode > 0) {
       const codeName = InstallationErrorCodes[errorCode];

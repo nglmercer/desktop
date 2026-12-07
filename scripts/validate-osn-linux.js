@@ -303,6 +303,9 @@ async function main() {
     result = {
       inputTypes,
       videoEncoderTypes,
+      virtualCameraInstalled:
+        osn.NodeObs.OBS_service_isVirtualCamPluginInstalled &&
+        osn.NodeObs.OBS_service_isVirtualCamPluginInstalled() === 2,
       moduleFailures,
       optionalModuleFailures,
       missingInputTypes,
