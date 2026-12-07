@@ -110,10 +110,18 @@ class Updater {
   }
 
   finishAndStartApp() {
-    if (this.finished) return;
-    this.finished = true;
-    this.startApp();
-    if (this.browserWindow) this.browserWindow.close();
+    if (this.finishStarted) return;
+    this.finishStarted = true;
+
+    // startApp is asynchronous and creates the application windows only after
+    // bundle verification. Keep the updater window alive until that handoff
+    // completes; closing it earlier makes Electron quit as the last window.
+    Promise.resolve(this.startApp())
+      .catch(error => console.log('Updater: Error starting app after update check', error))
+      .finally(() => {
+        this.finished = true;
+        if (this.browserWindow) this.browserWindow.close();
+      });
   }
 
   initWindow() {
