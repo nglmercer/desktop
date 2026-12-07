@@ -11,6 +11,10 @@
         "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron"
       },
       "runtimeArgs": [".", "--remote-debugging-port=9222"],
+      "linux": {
+        "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
+        "runtimeArgs": [".", "--ozone-platform=x11", "--remote-debugging-port=9222"]
+      },
       "cwd": "${workspaceRoot}",
       "env": {
         "SLOBS_PRODUCTION_DEBUG": "true"
@@ -34,6 +38,10 @@
         "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron"
       },
       "runtimeArgs": [".", "--remote-debugging-port=9222"],
+      "linux": {
+        "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
+        "runtimeArgs": [".", "--ozone-platform=x11", "--remote-debugging-port=9222"]
+      },
       "cwd": "${workspaceRoot}",
       "env": {
         "SLOBS_PRODUCTION_DEBUG": "true"
@@ -50,6 +58,10 @@
         "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron"
       },
       "runtimeArgs": [".", "--remote-debugging-port=9222", "--nosync"],
+      "linux": {
+        "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
+        "runtimeArgs": [".", "--ozone-platform=x11", "--remote-debugging-port=9222", "--nosync"]
+      },
       "cwd": "${workspaceRoot}",
       "env": {
         "SLOBS_PRODUCTION_DEBUG": "true"

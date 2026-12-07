@@ -3,8 +3,17 @@
 if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH !== '1') {
   const requestedPlatform = process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
   const hasOzonePlatformArg = process.argv.some(arg => arg.startsWith('--ozone-platform='));
+  const hasRemoteDebuggingPort = process.argv.some(arg =>
+    arg.startsWith('--remote-debugging-port'),
+  );
 
-  if (!hasOzonePlatformArg) {
+  if (!hasOzonePlatformArg && hasRemoteDebuggingPort) {
+    console.warn(
+      '[linux] Automatic XWayland relaunch is disabled while --remote-debugging-port is present; pass --ozone-platform=x11 explicitly to keep OBS preview embedding functional.',
+    );
+  }
+
+  if (!hasOzonePlatformArg && !hasRemoteDebuggingPort) {
     const { spawn } = require('child_process');
     const child = spawn(
       process.execPath,
