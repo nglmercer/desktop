@@ -215,6 +215,17 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // Keep a write end open in this process. Otherwise the last external writer
+  // closing the FIFO leaves the read end in permanent POLLHUP and the monitor
+  // spins without ever blocking in poll().
+  const int keepAliveFd = open(socketPath.c_str(), O_WRONLY | O_NONBLOCK);
+  if (keepAliveFd < 0) {
+    logLine(std::string("failed to keep FIFO open: ") + strerror(errno));
+    close(fd);
+    unlink(socketPath.c_str());
+    return 1;
+  }
+
   bool crashed = false;
   bool criticalCrash = false;
   pid_t crashedPid = 0;
@@ -244,6 +255,7 @@ int main(int argc, char **argv) {
     }
   }
 
+  close(keepAliveFd);
   close(fd);
   unlink(socketPath.c_str());
 
