@@ -98,10 +98,16 @@ const semver = require('semver');
 const windowStateKeeper = require('electron-window-state');
 const pid = require('process').pid;
 
-if (process.platform === 'linux' && process.env.SLOBS_LINUX_SOFTWARE_RENDERING !== 'false') {
-  app.commandLine.appendSwitch('ignore-gpu-blocklist');
-  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+if (process.platform === 'linux') {
+  // Native Wayland cannot pass an embeddable X11 window handle to obs-studio-node.
+  // Default to XWayland so OBS preview embedding keeps working on Wayland desktops.
+  app.commandLine.appendSwitch('ozone-platform', process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11');
+
+  if (process.env.SLOBS_LINUX_SOFTWARE_RENDERING !== 'false') {
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+    app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  }
 }
 
 app.commandLine.appendSwitch('force-ui-direction', 'ltr');

@@ -157,6 +157,9 @@ export const linuxSources: TSourceType[] = [
   'xshm_input',
   'xshm_input_v2',
   'xcomposite_input',
+  'pipewire-desktop-capture-source',
+  'pipewire-window-capture-source',
+  'pipewire-screen-capture-source',
   'audio_line',
   'ndi_source',
   'vlc_source',
@@ -727,6 +730,9 @@ export class SourcesService extends StatefulService<ISourcesState> {
       { description: 'Screen Capture', value: 'xshm_input' },
       { description: 'Screen Capture', value: 'xshm_input_v2' },
       { description: 'Window Capture', value: 'xcomposite_input' },
+      { description: 'Screen Capture (PipeWire)', value: 'pipewire-screen-capture-source' },
+      { description: 'Display Capture (PipeWire)', value: 'pipewire-desktop-capture-source' },
+      { description: 'Window Capture (PipeWire)', value: 'pipewire-window-capture-source' },
     ];
 
     const availableAllowlistedTypes = allowlistedTypes.filter(type =>

@@ -89,12 +89,18 @@ try {
   ];
   const missingInputTypes = requiredInputTypes.filter(type => !inputTypes.includes(type));
   const hasX11Capture = inputTypes.includes('xshm_input') || inputTypes.includes('xshm_input_v2');
+  const pipeWireCaptureTypes = [
+    'pipewire-screen-capture-source',
+    'pipewire-desktop-capture-source',
+    'pipewire-window-capture-source',
+  ].filter(type => inputTypes.includes(type));
   const missingEncoderTypes = ['obs_x264'].filter(type => !videoEncoderTypes.includes(type));
+  const hasScreenCapture = hasX11Capture || pipeWireCaptureTypes.length > 0;
 
   result = {
     ok:
       missingInputTypes.length === 0 &&
-      hasX11Capture &&
+      hasScreenCapture &&
       missingEncoderTypes.length === 0 &&
       moduleFailures.length === 0,
     inputTypes,
@@ -103,6 +109,8 @@ try {
     optionalModuleFailures,
     missingInputTypes,
     hasX11Capture,
+    hasScreenCapture,
+    pipeWireCaptureTypes,
     missingEncoderTypes,
   };
 } catch (e) {

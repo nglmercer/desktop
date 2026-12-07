@@ -67,6 +67,18 @@ yarn validate:osn-linux
 The Linux validation path is intended for X11/XWayland development. It is not yet
 a supported production Linux distribution path.
 
+On Wayland desktops, the Electron UI runs in XWayland by default because OBS
+preview embedding requires an X11 window handle that can be shared with the
+separate `obs64` process. Set `SLOBS_LINUX_OZONE_PLATFORM=wayland` only for
+native-Wayland experiments; embedded preview windows are not supported in that
+mode. Screen capture on Wayland is provided through PipeWire and
+`xdg-desktop-portal` when the compositor implements the portal interface.
+
+The lower-level `obs64` runtime can be initialized against a native Wayland
+connection for capture-only/headless validation with `OSN_NIX_PLATFORM=wayland`.
+That mode intentionally rejects embedded preview displays; normal Desktop use
+should continue to use XWayland.
+
 ## Installation
 
 Install all node modules via yarn:
