@@ -138,6 +138,7 @@ export type TSourceType =
   | 'av_capture_input'
   | 'macos_avcapture'
   | 'pulse_input_capture'
+  | 'alsa_input_capture'
   | 'pulse_output_capture'
   | 'v4l2_input'
   | 'xshm_input'

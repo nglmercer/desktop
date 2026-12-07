@@ -83,7 +83,7 @@ try {
   const optionalModuleFailures = allModuleFailures.filter(failure => failure.module === 'decklink');
 
   const requiredInputTypes = [
-    'pulse_input_capture',
+    'alsa_input_capture', 'pulse_input_capture',
     'pulse_output_capture',
     'v4l2_input',
   ];

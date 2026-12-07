@@ -151,6 +151,7 @@ export const linuxSources: TSourceType[] = [
   'text_ft2_source',
   'scene',
   'pulse_input_capture',
+  'alsa_input_capture',
   'pulse_output_capture',
   'v4l2_input',
   'xshm_input',

@@ -264,6 +264,15 @@ export const SourceDisplayData = (): { [key: string]: ISourceDisplayData } => ({
     icon: 'icon-mic',
     group: 'av',
   },
+  alsa_input_capture: {
+    name: $t('ALSA Audio Input Capture'),
+    shortDesc: $t('Capture microphone'),
+    description: $t('Capture audio from an ALSA input device on Linux.'),
+    demoFilename: 'audio-input.png',
+    supportList: [$t('Built in microphones'), $t('USB microphones'), $t('ALSA audio devices')],
+    icon: 'icon-mic',
+    group: 'av',
+  },
   pulse_output_capture: {
     name: $t('Audio Output Capture'),
     shortDesc: $t('Capture desktop audio'),
