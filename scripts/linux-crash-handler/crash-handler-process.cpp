@@ -84,7 +84,10 @@ void terminateProcesses(bool includeCritical) {
     if (includeCritical || !process.critical) terminateProcess(process.pid);
   }
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(750));
+  // obs64 handles SIGTERM as a graceful shutdown request on Linux and may
+  // need more time than UI processes to stop outputs and finalize recordings.
+  const auto grace = includeCritical ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(750);
+  std::this_thread::sleep_for(grace);
   for (const auto &process : processes) {
     if ((includeCritical || !process.critical) && processExists(process.pid)) kill(process.pid, SIGKILL);
   }
@@ -185,7 +188,11 @@ void reapCrash(bool criticalCrash, pid_t pid) {
   if (criticalCrash) {
     terminateProcesses(true);
   } else {
-    terminateProcesses(false);
+    // Linux does not have the upstream terminate dialog or orphan
+    // acknowledgement pipe yet. POSIX FIFO IPC also cannot detect an abrupt
+    // client disconnect, so keeping the critical obs64 process alive after UI
+    // death strands it under PID 1. Terminate the whole registered process set.
+    terminateProcesses(true);
     writeExitMessage(true);
   }
 }
