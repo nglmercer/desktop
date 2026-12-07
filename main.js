@@ -1,3 +1,28 @@
+// Electron chooses its Linux display backend before this script runs. Re-exec
+// with an explicit backend because OBS preview embedding requires X11/XWayland.
+if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH !== '1') {
+  const requestedPlatform = process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
+  const hasOzonePlatformArg = process.argv.some(arg => arg.startsWith('--ozone-platform='));
+
+  if (!hasOzonePlatformArg) {
+    const { spawn } = require('child_process');
+    const child = spawn(
+      process.execPath,
+      [`--ozone-platform=${requestedPlatform}`, ...process.argv.slice(1)],
+      {
+        stdio: 'inherit',
+        env: { ...process.env, SLOBS_LINUX_OZONE_RELAUNCH: '1' },
+      },
+    );
+    child.on('error', () => process.exit(1));
+    child.on('exit', (code, signal) => {
+      if (signal) process.kill(process.pid, signal);
+      else process.exit(code || 0);
+    });
+    return;
+  }
+}
+
 const appStartTime = Date.now();
 let lastEventTime = 0;
 
@@ -101,8 +126,10 @@ const pid = require('process').pid;
 if (process.platform === 'linux') {
   // Native Wayland cannot pass an embeddable X11 window handle to obs-studio-node.
   // Default to XWayland so OBS preview embedding keeps working on Wayland desktops.
-  const ozonePlatform = process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
-  app.commandLine.appendSwitch('ozone-platform', ozonePlatform);
+  const ozonePlatformArg = process.argv.find(arg => arg.startsWith('--ozone-platform='));
+  const ozonePlatform = ozonePlatformArg
+    ? ozonePlatformArg.slice('--ozone-platform='.length)
+    : process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
   if (ozonePlatform === 'wayland') process.env.OSN_NIX_PLATFORM = 'wayland';
 
   if (process.env.SLOBS_LINUX_SOFTWARE_RENDERING !== 'false') {
