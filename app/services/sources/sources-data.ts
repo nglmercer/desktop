@@ -254,7 +254,7 @@ export const SourceDisplayData = (): { [key: string]: ISourceDisplayData } => ({
     group: 'av',
   },
   pulse_input_capture: {
-    name: $t('Audio Input Capture'),
+    name: `${$t('Audio Input Capture')} (PulseAudio)`,
     shortDesc: $t('Capture microphone'),
     description: $t(
       'Any device that attaches to a computer for the purpose of capturing sound, such as music or speech.',
@@ -265,7 +265,7 @@ export const SourceDisplayData = (): { [key: string]: ISourceDisplayData } => ({
     group: 'av',
   },
   alsa_input_capture: {
-    name: $t('Audio Input Capture'),
+    name: `${$t('Audio Input Capture')} (ALSA)`,
     shortDesc: $t('Capture microphone'),
     description: $t(
       'Any device that attaches to a computer for the purpose of capturing sound, such as music or speech.',
