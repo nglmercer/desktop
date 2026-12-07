@@ -137,6 +137,31 @@ export const macSources: TSourceType[] = [
   'mediasoupconnector',
 ];
 
+/**
+ * These sources are valid on Linux. Several optional capture integrations are
+ * included so collections do not lose them when the corresponding plugin or
+ * proprietary driver is available.
+ */
+export const linuxSources: TSourceType[] = [
+  'image_source',
+  'color_source',
+  'browser_source',
+  'slideshow',
+  'ffmpeg_source',
+  'text_ft2_source',
+  'scene',
+  'pulse_input_capture',
+  'pulse_output_capture',
+  'v4l2_input',
+  'xshm_input',
+  'xshm_input_v2',
+  'xcomposite_input',
+  'audio_line',
+  'ndi_source',
+  'vlc_source',
+  'decklink-input',
+];
+
 export const reactWidgets: TWidgetType[] = [
   'AlertBox',
   'BitGoal',
