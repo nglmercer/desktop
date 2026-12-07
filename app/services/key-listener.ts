@@ -32,8 +32,9 @@ interface INodeLibuiohook {
   stopHook(): void;
 }
 
-interface IUiohookKeyboardEvent {
-  keycode: number;
+interface IUiohookInputEvent {
+  keycode?: number;
+  button?: number;
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
@@ -43,7 +44,10 @@ interface IUiohookKeyboardEvent {
 interface IUiohookNapi {
   start(): void;
   stop(): void;
-  on(event: 'keydown' | 'keyup', listener: (event: IUiohookKeyboardEvent) => void): unknown;
+  on(
+    event: 'keydown' | 'keyup' | 'mousedown' | 'mouseup',
+    listener: (event: IUiohookInputEvent) => void,
+  ): unknown;
 }
 
 interface IUiohookNapiModule {
@@ -63,7 +67,9 @@ class LinuxUiohookAdapter implements INodeLibuiohook {
   constructor(private module: IUiohookNapiModule) {}
 
   registerCallback(binding: IKeyBinding): boolean {
-    if (this.getKeyCode(binding.key) == null) return false;
+    if (this.getKeyCode(binding.key) == null && this.getMouseButton(binding.key) == null) {
+      return false;
+    }
     this.registeredBindings.push(binding);
     return true;
   }
@@ -81,8 +87,10 @@ class LinuxUiohookAdapter implements INodeLibuiohook {
 
   startHook(): void {
     if (!this.listenersAttached) {
-      this.module.uIOhook.on('keydown', event => this.handleKeyEvent(event, 'registerKeydown'));
-      this.module.uIOhook.on('keyup', event => this.handleKeyEvent(event, 'registerKeyup'));
+      this.module.uIOhook.on('keydown', event => this.handleInputEvent(event, 'registerKeydown'));
+      this.module.uIOhook.on('keyup', event => this.handleInputEvent(event, 'registerKeyup'));
+      this.module.uIOhook.on('mousedown', event => this.handleInputEvent(event, 'registerKeydown'));
+      this.module.uIOhook.on('mouseup', event => this.handleInputEvent(event, 'registerKeyup'));
       this.listenersAttached = true;
     }
 
@@ -93,10 +101,17 @@ class LinuxUiohookAdapter implements INodeLibuiohook {
     this.module.uIOhook.stop();
   }
 
-  private handleKeyEvent(event: IUiohookKeyboardEvent, eventType: TKeyEventType) {
+  private handleInputEvent(event: IUiohookInputEvent, eventType: TKeyEventType) {
     this.registeredBindings.forEach(binding => {
       if (binding.eventType !== eventType) return;
-      if (binding.key == null || this.getKeyCode(binding.key) !== event.keycode) return;
+      if (binding.key == null) return;
+
+      const mouseButton = this.getMouseButton(binding.key);
+      if (mouseButton != null) {
+        if (event.button !== mouseButton) return;
+      } else if (this.getKeyCode(binding.key) !== event.keycode) {
+        return;
+      }
 
       // libuiohook reports keyup after modifier state may already have changed,
       // so modifier matching is only reliable for keydown. This also matches
@@ -107,13 +122,25 @@ class LinuxUiohookAdapter implements INodeLibuiohook {
     });
   }
 
-  private modifiersMatch(binding: IKeyBinding, event: IUiohookKeyboardEvent) {
+  private modifiersMatch(binding: IKeyBinding, event: IUiohookInputEvent) {
     return (
       binding.modifiers.alt === event.altKey &&
       binding.modifiers.ctrl === event.ctrlKey &&
       binding.modifiers.meta === event.metaKey &&
       binding.modifiers.shift === event.shiftKey
     );
+  }
+
+  private getMouseButton(key: string): number {
+    const mouseButtons: Dictionary<number> = {
+      LeftMouseButton: 1,
+      RightMouseButton: 2,
+      MiddleMouseButton: 3,
+      X1MouseButton: 4,
+      X2MouseButton: 5,
+    };
+
+    return mouseButtons[key];
   }
 
   private getKeyCode(key: string): number {
