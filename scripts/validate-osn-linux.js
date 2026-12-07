@@ -242,6 +242,75 @@ async function validateRecording(report) {
   };
 }
 
+async function validateReplayBuffer(report) {
+  const replayDir = path.join(report.workDir, 'replay');
+  fs.mkdirSync(replayDir, { recursive: true });
+
+  const input = osn.InputFactory.create('color_source_v3', 'validation-replay-color', {
+    width: 320,
+    height: 180,
+    color: 0xff0000ff,
+  });
+  osn.Global.setOutputSource(0, input);
+
+  const recording = osn.SimpleRecordingFactory.create();
+  recording.path = replayDir;
+  recording.fileFormat = 'osn-replay-validation';
+  recording.overwrite = true;
+  recording.quality = 1;
+  recording.videoEncoder = osn.VideoEncoderFactory.create('obs_x264', 'validation-replay-x264', {
+    rate_control: 'CRF',
+    crf: 23,
+  });
+  recording.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'validation-replay-aac');
+  recording.audioEncoder.bitrate = 128;
+  recording.streaming = osn.SimpleStreamingFactory.create();
+  recording.video = osn.VideoFactory.create();
+
+  const videoSettings = {
+    fpsNum: 30,
+    fpsDen: 1,
+    baseWidth: 320,
+    baseHeight: 180,
+    outputWidth: 320,
+    outputHeight: 180,
+    outputFormat: 1,
+    colorspace: 2,
+    range: 2,
+    scaleType: 3,
+    fpsType: 1,
+  };
+  recording.video.video = videoSettings;
+  recording.video.legacySettings = videoSettings;
+
+  const replayBuffer = osn.SimpleReplayBufferFactory.create();
+  replayBuffer.duration = 3;
+  replayBuffer.path = replayDir;
+  replayBuffer.fileFormat = 'osn-replay-validation';
+  replayBuffer.overwrite = true;
+  replayBuffer.usesStream = false;
+  replayBuffer.streaming = osn.SimpleStreamingFactory.create();
+  replayBuffer.recording = recording;
+
+  try {
+    replayBuffer.start();
+    await delay(1200);
+    replayBuffer.save();
+    await delay(1500);
+    replayBuffer.stop();
+    await delay(500);
+  } catch (e) {
+    report.replayBuffer = { ok: false, error: e.message };
+    return;
+  }
+
+  const files = fs
+    .readdirSync(replayDir)
+    .map(file => ({ file, bytes: fs.statSync(path.join(replayDir, file)).size }))
+    .filter(file => file.bytes > 0);
+  report.replayBuffer = { ok: files.length > 0, files };
+}
+
 async function main() {
   const appDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'slobs-osn-validation-'));
   const appData = path.join(appDataPath, 'slobs-client');
@@ -337,6 +406,7 @@ async function main() {
     await validateFiltersAndTransitions(result);
     if (missingEncoderTypes.length === 0) {
       await validateRecording(result);
+      await validateReplayBuffer(result);
     }
 
     result.ok =
@@ -347,7 +417,8 @@ async function main() {
       result.sourcesOk &&
       result.filtersOk &&
       result.transitionsOk &&
-      (!result.recording || result.recording.ok);
+      (!result.recording || result.recording.ok) &&
+      (!result.replayBuffer || result.replayBuffer.ok);
     delete result.workDir;
   } catch (e) {
     validationError = e;
