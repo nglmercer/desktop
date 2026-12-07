@@ -101,7 +101,9 @@ const pid = require('process').pid;
 if (process.platform === 'linux') {
   // Native Wayland cannot pass an embeddable X11 window handle to obs-studio-node.
   // Default to XWayland so OBS preview embedding keeps working on Wayland desktops.
-  app.commandLine.appendSwitch('ozone-platform', process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11');
+  const ozonePlatform = process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
+  app.commandLine.appendSwitch('ozone-platform', ozonePlatform);
+  if (ozonePlatform === 'wayland') process.env.OSN_NIX_PLATFORM = 'wayland';
 
   if (process.env.SLOBS_LINUX_SOFTWARE_RENDERING !== 'false') {
     app.commandLine.appendSwitch('ignore-gpu-blocklist');
