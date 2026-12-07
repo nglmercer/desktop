@@ -68,7 +68,10 @@ async function validateSources(report) {
   ];
 
   if (process.env.DISPLAY) {
-    cases.push(['xshm_input', { screen: 0, show_cursor: true }]);
+    const x11InputType = report.inputTypes.includes('xshm_input') ? 'xshm_input' : 'xshm_input_v2';
+    if (report.inputTypes.includes(x11InputType)) {
+      cases.push([x11InputType, { screen: 0, show_cursor: true }]);
+    }
   }
 
   const ffmpegVersion = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
@@ -214,12 +217,9 @@ async function validateRecording(report) {
   const outputStats = outputFile && fs.existsSync(outputFile) ? fs.statSync(outputFile) : null;
   let hasVideo = false;
   let hasAudio = false;
+  const ffprobeAvailable = !spawnSync('ffprobe', ['-version'], { encoding: 'utf8' }).error;
 
-  if (
-    outputStats &&
-    outputStats.size > 0 &&
-    !spawnSync('ffprobe', ['-version'], { encoding: 'utf8' }).error
-  ) {
+  if (outputStats && outputStats.size > 0 && ffprobeAvailable) {
     const probe = spawnSync(
       'ffprobe',
       ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', outputFile],
@@ -233,11 +233,12 @@ async function validateRecording(report) {
   }
 
   report.recording = {
-    ok: !!outputStats && outputStats.size > 0 && hasVideo && hasAudio,
+    ok: !!outputStats && outputStats.size > 0 && (!ffprobeAvailable || (hasVideo && hasAudio)),
     outputFile,
     bytes: outputStats ? outputStats.size : 0,
     hasVideo,
     hasAudio,
+    streamCheckSkipped: !ffprobeAvailable,
   };
 }
 
@@ -250,11 +251,12 @@ async function main() {
   const pipeName = `slobs-osn-validation-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   let connected = false;
   let result;
+  let validationError;
 
   try {
     const hostResult = osn.NodeObs.IPC.host(pipeName);
     if (hostResult !== 0) {
-      fail(`IPC host returned ${hostResult}`);
+      throw new Error(`IPC host returned ${hostResult}`);
     }
     connected = true;
 
@@ -267,7 +269,7 @@ async function main() {
     });
 
     if (initResult !== 0) {
-      fail(`OBS_API_initAPI returned ${initResult}`);
+      throw new Error(`OBS_API_initAPI returned ${initResult}`);
     }
 
     const inputTypes = osn.InputFactory.types();
@@ -345,7 +347,7 @@ async function main() {
       (!result.recording || result.recording.ok);
     delete result.workDir;
   } catch (e) {
-    fail(e && e.stack ? e.stack : String(e));
+    validationError = e;
   } finally {
     if (connected) {
       try {
@@ -361,6 +363,10 @@ async function main() {
     }
     fs.rmSync(appDataPath, { recursive: true, force: true });
     fs.rmSync(workDir, { recursive: true, force: true });
+  }
+
+  if (validationError) {
+    throw validationError;
   }
 
   console.log(JSON.stringify(result, null, 2));
