@@ -130,7 +130,11 @@ export class RecordingModeService extends PersistentStatefulService<IRecordingMo
   private addRecordingCapture() {
     this.scenesService.views.activeScene.createAndAddSource(
       $t('Screen Capture (Double-click to select)'),
-      byOS({ [OS.Windows]: 'screen_capture', [OS.Mac]: 'window_capture' }),
+      byOS({
+        [OS.Windows]: 'screen_capture',
+        [OS.Mac]: 'window_capture',
+        [OS.Linux]: 'xshm_input_v2',
+      }),
     );
   }
 
