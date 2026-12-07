@@ -35,6 +35,10 @@ function executeCmd(cmd, options) {
   return result.stdout;
 }
 
+function shellQuote(value) {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 function downloadFile(srcUrl, dstPath) {
   const tmpPath = `${dstPath}.tmp`;
   return new Promise((resolve, reject) => {
@@ -75,20 +79,23 @@ async function installLinuxObsStudioNode() {
     return;
   }
 
-  sh.rm('-rf', path.join(node_modules, 'obs-studio-node'));
-
   const fileName = path.basename(archive);
   const filePath = path.join(process.cwd(), fileName);
 
-  if (/^https?:\/\//.test(archive)) {
+  if (/^http:\/\//.test(archive)) {
+    throw new Error('SLOBS_OSN_LINUX_ARCHIVE must use HTTPS, not plain HTTP');
+  }
+
+  if (/^https:\/\//.test(archive)) {
     log_info(`Downloading ${fileName}`);
     await downloadFile(archive, filePath);
   } else {
     fs.copyFileSync(path.resolve(projectRoot, archive), filePath);
   }
 
+  sh.rm('-rf', path.join(node_modules, 'obs-studio-node'));
   log_info(`Installing ${fileName}`);
-  executeCmd(`tar -xzvf ${fileName}`, { silent: true });
+  executeCmd(`tar -xzvf ${shellQuote(fileName)}`, { silent: true });
   sh.rm(fileName);
 
   if (!fs.existsSync(path.join(node_modules, 'obs-studio-node', 'package.json'))) {
