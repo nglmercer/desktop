@@ -2,7 +2,8 @@ import Vue from 'vue';
 import moment from 'moment';
 import * as Sentry from '@sentry/browser';
 import { Inject, mutation, PersistentStatefulService, ViewHandler, Service } from 'services/core';
-import { SourcesService } from './sources';
+import { SourcesService, TSourceType } from './sources';
+import * as obs from '../../obs-api';
 import { $t } from './i18n';
 import { ELayout, ELayoutElement, LayoutService } from './layout';
 import { ScenesService } from './scenes';
@@ -128,10 +129,47 @@ export class RecordingModeService extends PersistentStatefulService<IRecordingMo
   }
 
   private addRecordingCapture() {
-    this.scenesService.views.activeScene.createAndAddSource(
-      $t('Screen Capture (Double-click to select)'),
-      byOS({ [OS.Windows]: 'screen_capture', [OS.Mac]: 'window_capture' }),
-    );
+    // A failure to create the capture must not interrupt the rest of the
+    // first time setup, particularly the recording encoder configuration.
+    try {
+      const type = byOS({
+        [OS.Windows]: 'screen_capture' as TSourceType,
+        [OS.Mac]: 'window_capture' as TSourceType,
+        [OS.Linux]: this.getLinuxCaptureType(),
+      });
+
+      if (!type) {
+        console.warn('No registered desktop capture type available, skipping capture setup');
+        return;
+      }
+
+      this.scenesService.views.activeScene.createAndAddSource(
+        $t('Screen Capture (Double-click to select)'),
+        type,
+      );
+    } catch (e: unknown) {
+      console.error('Error adding recording capture source: ', e);
+    }
+  }
+
+  /**
+   * X11 capture only sees rootless XWayland content on Wayland sessions, which is
+   * not the real desktop. Wayland sessions must capture through the portal.
+   * The registered PipeWire variants depend on the OBS build, so pick the first
+   * desktop-capable variant that actually exists.
+   */
+  private getLinuxCaptureType(): TSourceType | null {
+    const registeredTypes = obs.InputFactory.types();
+    const pickFirstRegistered = (candidates: TSourceType[]) =>
+      candidates.find(candidate => registeredTypes.includes(candidate)) ?? null;
+
+    if (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY) {
+      return pickFirstRegistered([
+        'pipewire-screen-capture-source',
+        'pipewire-desktop-capture-source',
+      ]);
+    }
+    return pickFirstRegistered(['xshm_input_v2', 'xshm_input']);
   }
 
   /**
@@ -151,7 +189,7 @@ export class RecordingModeService extends PersistentStatefulService<IRecordingMo
 
     const item = this.scenesService.views.activeScene.createAndAddSource(
       'Webcam',
-      byOS({ [OS.Windows]: 'dshow_input', [OS.Mac]: 'macos_avcapture' }),
+      byOS({ [OS.Windows]: 'dshow_input', [OS.Mac]: 'macos_avcapture', [OS.Linux]: 'v4l2_input' }),
     );
 
     let sub = this.sourcesService.sourceUpdated.subscribe(s => {

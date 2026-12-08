@@ -11783,6 +11783,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"node-gyp-build@npm:^4.8.4":
+  version: 4.8.4
+  resolution: "node-gyp-build@npm:4.8.4"
+  bin:
+    node-gyp-build: bin.js
+    node-gyp-build-optional: optional.js
+    node-gyp-build-test: build-test.js
+  checksum: 8b81ca8ffd5fa257ad8d067896d07908a36918bc84fb04647af09d92f58310def2d2b8614d8606d129d9cd9b48890a5d2bec18abe7fcff54818f72bedd3a7d74
+  languageName: node
+  linkType: hard
+
 "node-gyp@npm:12.2.0":
   version: 12.2.0
   resolution: "node-gyp@npm:12.2.0"
@@ -15236,6 +15247,7 @@ __metadata:
     ts-node: ^10.7.0
     typedoc: 0.24.8
     typescript: 5.6.2
+    uiohook-napi: 1.5.5
     urijs: 1.19.11
     uuid: ^3.0.1
     v-selectpage: 2.0.2
@@ -16591,6 +16603,16 @@ __metadata:
   version: 1.0.38
   resolution: "ua-parser-js@npm:1.0.38"
   checksum: d0772b22b027338d806ab17d1ac2896ee7485bdf9217c526028159f3cd6bb10272bb18f6196d2f94dde83e3b36dc9d2533daf08a414764f6f4f1844842383838
+  languageName: node
+  linkType: hard
+
+"uiohook-napi@npm:1.5.5":
+  version: 1.5.5
+  resolution: "uiohook-napi@npm:1.5.5"
+  dependencies:
+    node-gyp: latest
+    node-gyp-build: ^4.8.4
+  checksum: 83531849abf9113b3de7c27d2759e246a88528fa97fdc767e3a4ccabd46a952bf95bc3497d39bd57296d8bef7728cba6d38a4329b02a84ae989000a98d686b4d
   languageName: node
   linkType: hard
 

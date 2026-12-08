@@ -22,11 +22,19 @@ class Updater {
   }
 
   run() {
+    if (process.platform === 'linux' && !process.env.APPIMAGE) {
+      // electron-updater's Linux backend supports AppImage only. Development,
+      // tar.gz, and system-package installs must start without trying to update.
+      this.startApp();
+      this.finished = true;
+      return;
+    }
+
     const osVersion = require('os').release();
     // Darwin 21 == macOS 12 (Monterey), the minimum supported by Electron 38+.
     // Anything below this cannot launch the app, so refuse the update rather than
     // let the user install a build their OS will not run.
-    if (osVersion && Number(osVersion.substring(0, 2)) < 21) {
+    if (process.platform === 'darwin' && osVersion && Number(osVersion.substring(0, 2)) < 21) {
       dialog.showMessageBoxSync({
         message:
           'Streamlabs Desktop requires macOS 12 (Monterey) or later. Your version of macOS is no longer supported, so this update cannot be installed.',
@@ -46,9 +54,7 @@ class Updater {
     autoUpdater.checkForUpdates().catch(() => {
       // This usually means there is no internet connection.
       // In this case, we shouldn't prevent starting the app.
-      this.startApp();
-      this.finished = true;
-      if (this.browserWindow) this.browserWindow.close();
+      this.finishAndStartApp();
     });
   }
 
@@ -65,9 +71,7 @@ class Updater {
 
     autoUpdater.on('update-not-available', () => {
       console.log('Updater: Update not found');
-      this.startApp();
-      this.finished = true;
-      if (this.browserWindow) this.browserWindow.close();
+      this.finishAndStartApp();
     });
 
     autoUpdater.on('download-progress', progress => {
@@ -90,6 +94,12 @@ class Updater {
 
     autoUpdater.on('error', error => {
       console.log('Updater: Error', error);
+      if (process.platform === 'linux') {
+        // A failed AppImage replacement must not make the installed version
+        // unusable. Continue with the version that is already running.
+        this.finishAndStartApp();
+        return;
+      }
       this.updateState.error = true;
       this.pushState();
     });
@@ -97,6 +107,21 @@ class Updater {
     ipcMain.on('autoUpdate-getState', () => {
       this.pushState();
     });
+  }
+
+  finishAndStartApp() {
+    if (this.finishStarted) return;
+    this.finishStarted = true;
+
+    // startApp is asynchronous and creates the application windows only after
+    // bundle verification. Keep the updater window alive until that handoff
+    // completes; closing it earlier makes Electron quit as the last window.
+    Promise.resolve(this.startApp())
+      .catch(error => console.log('Updater: Error starting app after update check', error))
+      .finally(() => {
+        this.finished = true;
+        if (this.browserWindow) this.browserWindow.close();
+      });
   }
 
   initWindow() {

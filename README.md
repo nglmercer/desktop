@@ -6,7 +6,8 @@ Simple, powerful, and efficient live streaming software built on Electron and OB
 
 ![Streamlabs Desktop](https://slobs-cdn.streamlabs.com/media/streamlabs-desktop_1920x1050.png)
 
-This application currently only supports OSX 10.14+ and 64-bit Windows.
+This application currently supports OSX 10.14+ and 64-bit Windows. Linux support
+is experimental and currently intended for development validation only.
 
 ## Dependencies
 
@@ -39,6 +40,62 @@ Streamlabs Desktop uses several native C++ modules. These are NPM modules
 that live in separate repositories, and are automatically installed as prebuilt
 binaries by Yarn. If you are not doing any development on these native modules,
 no additional action is required to install native modules.
+
+#### Linux native modules
+
+Linux does not currently have the same set of published prebuilt native modules
+as Windows and macOS. The Linux crash-handler process is compiled locally by
+`install-native-deps.js`; `obs64` crash reports additionally require an
+`obs-studio-node` package built with upstream Crashpad support. Global hotkeys
+use `uiohook-napi` on X11/XWayland; Wayland does not expose truly global input
+hooks to applications. Browser sources require the Linux `obs-studio-node`
+archive to contain `obs-browser`, its helper executable, and the matching CEF
+runtime. `obs-studio-node` can be supplied from a locally built Linux package
+by setting `SLOBS_OSN_LINUX_ARCHIVE` to a `.tar.gz` file or HTTPS URL before
+installing it:
+
+```
+yarn install
+SLOBS_OSN_LINUX_ARCHIVE=/path/to/osn-linux64.tar.gz yarn install:osn-linux
+```
+
+Run `yarn install:osn-linux` again whenever the archive path changes; this
+explicit command bypasses Yarn's cached postinstall step. URLs must use HTTPS.
+
+After installation, validate the package's IPC server startup, OBS initialization,
+Linux source registration, and x264 encoder registration with:
+
+```
+yarn validate:osn-linux
+```
+
+The Linux validation path is intended for X11/XWayland development. It is not yet
+a supported production Linux distribution path.
+
+Linux packaging uses electron-builder and produces an AppImage:
+
+```
+yarn compile:production
+yarn package:linux
+```
+
+The AppImage target is also the only Linux artifact supported by
+`electron-updater`. Unpacked development builds and system-package installs skip
+the updater and start the application directly. Publishing still requires a
+compatible generic-update feed; the existing feed configuration is not guaranteed
+to contain Linux AppImage update metadata.
+
+On Wayland desktops, the Electron UI runs in XWayland by default because OBS
+preview embedding requires an X11 window handle that can be shared with the
+separate `obs64` process. Set `SLOBS_LINUX_OZONE_PLATFORM=wayland` only for
+native-Wayland experiments; embedded preview windows are not supported in that
+mode. Screen capture on Wayland is provided through PipeWire and
+`xdg-desktop-portal` when the compositor implements the portal interface.
+
+The lower-level `obs64` runtime can be initialized against a native Wayland
+connection for capture-only/headless validation with `OSN_NIX_PLATFORM=wayland`.
+That mode intentionally rejects embedded preview displays; normal Desktop use
+should continue to use XWayland.
 
 ## Installation
 

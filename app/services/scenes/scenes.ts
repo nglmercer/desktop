@@ -6,7 +6,7 @@ import { TransitionsService } from 'services/transitions';
 import { WindowsService } from 'services/windows';
 import { SelectionService } from 'services/selection';
 import { Scene, SceneItem, TSceneNode, EScaleType, EBlendingMode, EBlendingMethod } from './index';
-import { SourcesService, ISourceAddOptions, TSourceType } from 'services/sources';
+import { SourcesService, ISource, ISourceAddOptions, TSourceType } from 'services/sources';
 import { Inject } from 'services/core/injector';
 import { IVideo, SceneFactory } from '../../../obs-api';
 import { $t } from 'services/i18n';
@@ -15,7 +15,7 @@ import uuid from 'uuid/v4';
 import { DualOutputService } from 'services/dual-output';
 import { orderNodesByDisplay } from 'services/dual-output/node-order';
 import { SceneCollectionsService } from 'services/scene-collections';
-import { TDisplayType } from 'services/settings-v2/video';
+import { TDisplayType, VideoSettingsService } from 'services/settings-v2/video';
 import { InitAfter, ViewHandler } from 'services/core';
 
 export type TSceneNodeModel = ISceneItem | ISceneItemFolder;
@@ -389,6 +389,237 @@ export class ScenesService extends StatefulService<IScenesState> {
   @Inject() private sourcesService: SourcesService;
   @Inject() private transitionsService: TransitionsService;
   @Inject() private selectionService: SelectionService;
+  @Inject() private videoSettingsService: VideoSettingsService;
+
+  /**
+   * Linux capture sources are created with unknown dimensions because the device,
+   * screen, or portal stream is only negotiated afterwards. When the first real
+   * dimensions arrive, an untouched scene item suddenly jumps from nothing to its
+   * native size, which usually overflows the canvas and pushes the editing handles
+   * off screen so the item can no longer be adjusted.
+   */
+  private static readonly linuxDeferredSizeCaptureTypes: TSourceType[] = [
+    'xshm_input',
+    'xshm_input_v2',
+    'xcomposite_input',
+    'v4l2_input',
+    'pipewire-screen-capture-source',
+    'pipewire-desktop-capture-source',
+    'pipewire-window-capture-source',
+  ];
+
+  /**
+   * Newly added scene items of Linux capture sources eligible for automatic
+   * fitting, with the last dimensions and transform observed for each one.
+   * An item stays watched while the user has not applied any transform of
+   * their own, so that dimension changes during the initial source
+   * configuration (for example, picking a larger monitor in the properties
+   * dialog) are fitted as well. The first user-applied transform, including
+   * a deliberate reset, ends the automatic fitting for good.
+   */
+  private watchedLinuxFitItems = new Map<
+    string,
+    {
+      width: number;
+      height: number;
+      x: number;
+      y: number;
+      scaleX: number;
+      scaleY: number;
+      rotation: number;
+      cropTop: number;
+      cropBottom: number;
+      cropLeft: number;
+      cropRight: number;
+    }
+  >();
+
+  init() {
+    if (process.platform !== 'linux') return;
+
+    this.itemAdded.subscribe(item => {
+      this.trackLinuxFitItem(item);
+    });
+
+    this.itemUpdated.subscribe(item => {
+      this.unwatchTransformedLinuxFitItem(item);
+    });
+
+    this.itemRemoved.subscribe(item => {
+      this.watchedLinuxFitItems.delete(item.id);
+    });
+
+    this.sourcesService.sourceUpdated.subscribe(source => {
+      this.fitWatchedLinuxCaptureItems(source);
+    });
+  }
+
+  /**
+   * Handle a newly added item of a Linux capture source. When the dimensions
+   * are already known at creation time, the item can be fitted immediately;
+   * otherwise the fit happens once the first real dimensions arrive. Items
+   * that already carry an explicit transform are excluded so that restored or
+   * deliberately positioned items are never adjusted.
+   */
+  private trackLinuxFitItem(item: ISceneItem) {
+    const source = this.sourcesService.views.getSource(item.sourceId);
+    if (!source) return;
+    if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
+    if (!this.isUntouchedTransform(item.transform)) return;
+
+    const width = source.width || 0;
+    const height = source.height || 0;
+
+    this.watchedLinuxFitItems.set(item.id, {
+      width,
+      height,
+      ...this.transformSnapshot(item.transform),
+    });
+
+    if (width && height) {
+      const sceneItem = this.views.getScene(item.sceneId)?.getItem(item.id);
+      if (sceneItem) this.fitLinuxCaptureItemIfNeeded(sceneItem, width, height);
+    }
+  }
+
+  /**
+   * Ids of items whose transform is currently being applied by the automatic
+   * fit itself, so that the resulting update is not mistaken for a user edit.
+   */
+  private fittingLinuxItemIds = new Set<string>();
+
+  /**
+   * Stop watching an item once its transform changes, whether the user moved
+   * or scaled it or deliberately reset it. Items never touched by the user
+   * never emit a transform change, so they stay watched.
+   */
+  private unwatchTransformedLinuxFitItem(item: ISceneItem) {
+    if (this.fittingLinuxItemIds.has(item.id)) return;
+    const watched = this.watchedLinuxFitItems.get(item.id);
+    if (!watched) return;
+
+    if (!this.transformMatchesSnapshot(item.transform, watched)) {
+      this.watchedLinuxFitItems.delete(item.id);
+    }
+  }
+
+  /**
+   * Fit watched scene items of a Linux capture source when its dimensions
+   * actually change. Renames and property edits re-emit the same dimensions
+   * and must not trigger the fit again.
+   */
+  private fitWatchedLinuxCaptureItems(source: ISource) {
+    if (!this.watchedLinuxFitItems.size) return;
+    if (!source.width || !source.height) return;
+    if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
+
+    this.views.scenes.forEach(scene => {
+      scene.getItems().forEach(item => {
+        if (item.sourceId !== source.sourceId) return;
+        const watched = this.watchedLinuxFitItems.get(item.id);
+        if (!watched) return;
+
+        if (watched.width === source.width && watched.height === source.height) return;
+        watched.width = source.width;
+        watched.height = source.height;
+
+        this.fitLinuxCaptureItemIfNeeded(item, source.width, source.height);
+      });
+    });
+  }
+
+  /**
+   * Fit an item to the canvas of its own display when the source overflows it,
+   * so vertical copies in dual output mode use the vertical canvas. The check
+   * looks at the displayed rectangle, not the native dimensions: a scale and
+   * position computed for a previous monitor may push the capture outside the
+   * canvas even when the new dimensions would fit on their own. Items fully
+   * visible as they are keep their transform: scaling them up would be just
+   * as surprising as the overflow this fixes. The resulting transform becomes
+   * the new watched snapshot, so further dimension changes during the initial
+   * source configuration are fitted again until the user applies a transform
+   * of their own.
+   */
+  private fitLinuxCaptureItemIfNeeded(item: SceneItem, width: number, height: number) {
+    const display = item.display ?? 'horizontal';
+    const { baseWidth, baseHeight } = this.videoSettingsService.baseResolutions[display];
+    if (!baseWidth || !baseHeight) return;
+
+    const watched = this.watchedLinuxFitItems.get(item.id);
+    if (!watched) return;
+    if (!this.transformMatchesSnapshot(item.transform, watched)) return;
+
+    const { scale, position } = item.transform;
+    const displayedWidth = width * scale.x;
+    const displayedHeight = height * scale.y;
+
+    // Centering can produce barely negative coordinates from floating point
+    // rounding, which must not be interpreted as cropping
+    const epsilon = 1e-6;
+    const isFullyVisible =
+      position.x >= -epsilon &&
+      position.y >= -epsilon &&
+      position.x + displayedWidth <= baseWidth + epsilon &&
+      position.y + displayedHeight <= baseHeight + epsilon;
+    if (isFullyVisible) return;
+
+    this.fittingLinuxItemIds.add(item.id);
+    try {
+      item.fitToScreen(display);
+    } finally {
+      this.fittingLinuxItemIds.delete(item.id);
+    }
+
+    Object.assign(watched, this.transformSnapshot(item.transform));
+  }
+
+  private transformSnapshot(transform: ISceneItem['transform']) {
+    const { scale, position, crop, rotation } = transform;
+    return {
+      x: position.x,
+      y: position.y,
+      scaleX: scale.x,
+      scaleY: scale.y,
+      rotation,
+      cropTop: crop.top,
+      cropBottom: crop.bottom,
+      cropLeft: crop.left,
+      cropRight: crop.right,
+    };
+  }
+
+  private transformMatchesSnapshot(
+    transform: ISceneItem['transform'],
+    snapshot: {
+      x: number;
+      y: number;
+      scaleX: number;
+      scaleY: number;
+      rotation: number;
+      cropTop: number;
+      cropBottom: number;
+      cropLeft: number;
+      cropRight: number;
+    },
+  ) {
+    const { scale, position, crop, rotation } = transform;
+    return (
+      scale.x === snapshot.scaleX &&
+      scale.y === snapshot.scaleY &&
+      position.x === snapshot.x &&
+      position.y === snapshot.y &&
+      rotation === snapshot.rotation &&
+      crop.top === snapshot.cropTop &&
+      crop.bottom === snapshot.cropBottom &&
+      crop.left === snapshot.cropLeft &&
+      crop.right === snapshot.cropRight
+    );
+  }
+
+  private isUntouchedTransform(transform: ISceneItem['transform']) {
+    const { scale, position } = transform;
+    return scale.x === 1 && scale.y === 1 && position.x === 0 && position.y === 0;
+  }
 
   @mutation()
   private ADD_SCENE(id: string, name: string) {

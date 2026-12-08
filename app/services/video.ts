@@ -154,6 +154,7 @@ export class Display {
       // fix this on the backend.
       const shouldMoveResize = byOS({
         [OS.Windows]: false,
+        [OS.Linux]: false,
         [OS.Mac]: () => {
           const scaleFactor = this.windowsService.state[this.slobsWindowId].scaleFactor;
           const ret = this.currentScale !== scaleFactor;
@@ -185,12 +186,17 @@ export class Display {
     // On Mac we don't need to adjust for scaling factor
     const factor = byOS({
       [OS.Windows]: this.windowsService.state[this.slobsWindowId].scaleFactor,
+      [OS.Linux]: this.windowsService.state[this.slobsWindowId].scaleFactor,
       [OS.Mac]: 1,
     });
 
-    // Windows: Top-left origin
+    // Windows/Linux: Top-left origin
     // Mac: Bottom-left origin
-    const yCoord = byOS({ [OS.Windows]: rect.top, [OS.Mac]: window.innerHeight - rect.bottom });
+    const yCoord = byOS({
+      [OS.Windows]: rect.top,
+      [OS.Linux]: rect.top,
+      [OS.Mac]: window.innerHeight - rect.bottom,
+    });
 
     return {
       x: rect.left * factor,
@@ -206,6 +212,7 @@ export class Display {
 
     byOS({
       [OS.Windows]: () => this.videoService.actions.moveOBSDisplay(this.name, x, y),
+      [OS.Linux]: () => this.videoService.actions.moveOBSDisplay(this.name, x, y),
       [OS.Mac]: () => nwr.moveWindow(this.name, x, y),
     });
   }

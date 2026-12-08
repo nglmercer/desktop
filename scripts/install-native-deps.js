@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const stream = require('stream');
 
-const node_modules = path.join(process.cwd(), 'node_modules');
+const projectRoot = process.cwd();
+const node_modules = path.join(projectRoot, 'node_modules');
 
 const fetch = require('node-fetch');
 
@@ -16,14 +17,14 @@ function log_error(msg) {
   sh.echo(colors.red(`ERROR: ${msg}`));
 }
 
-function executeCmd(cmd, options) {
+function executeCmd(cmd, options = {}) {
   // Default is to exit on failure
   if (options.exit == null) options.exit = true;
 
   const result = options.silent ? sh.exec(cmd, { silent: true }) : sh.exec(cmd);
 
   if (result.code !== 0) {
-    error(`Command Failed >>> ${cmd}`);
+    log_error(`Command Failed >>> ${cmd}`);
     if (options.exit) {
       sh.exit(1);
     } else {
@@ -32,6 +33,10 @@ function executeCmd(cmd, options) {
   }
 
   return result.stdout;
+}
+
+function shellQuote(value) {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 function downloadFile(srcUrl, dstPath) {
@@ -65,6 +70,111 @@ function downloadFile(srcUrl, dstPath) {
   });
 }
 
+function writeLinuxFallbackModule(moduleName, contents) {
+  const modulePath = path.join(node_modules, moduleName);
+  if (!fs.existsSync(path.join(modulePath, 'package.json'))) return;
+  const mainPath = path.join(modulePath, 'main.js');
+  const hasNativeBinary = fs.readdirSync(modulePath).some(file => file.endsWith('.node'));
+  if (!hasNativeBinary) {
+    log_info(`Installing Linux JavaScript fallback for ${moduleName}`);
+    fs.writeFileSync(mainPath, contents);
+  }
+}
+
+function installLinuxFontFallbacks() {
+  writeLinuxFallbackModule(
+    'font-manager',
+    `const cp = require('child_process');
+exports.getAvailableFonts = function getAvailableFonts(callback) {
+  cp.exec('fc-list --format "%{family}|%{style}|%{file}|%{weight}|%{slant}|%{spacing}\\n"', (error, stdout) => {
+    if (error) return callback([]);
+    const fonts = stdout.split('\\n').filter(Boolean).map(line => {
+      const [family, style, file, weight, slant, spacing] = line.split('|');
+      return {
+        path: file || '', postscriptName: (family || '').replace(/\\s/g, ''),
+        family: family || 'Unknown', style: style || 'Regular', weight: Number(weight) >= 200 ? 700 : 400,
+        width: 5, italic: slant === '100', oblique: false, monospace: spacing === '100',
+      };
+    });
+    callback(fonts);
+  });
+};
+exports.findFont = function findFont(descriptor, callback) { callback(null); };
+exports.findFonts = function findFonts(descriptor, callback) { callback([]); };
+exports.substituteFont = function substituteFont(postscriptName, text, callback) { callback(null); };
+`,
+  );
+  writeLinuxFallbackModule(
+    'node-fontinfo',
+    `const cp = require('child_process');
+exports.getFontInfo = function getFontInfo(fontPath) {
+  try {
+    const out = cp.execFileSync('fc-scan', ['--format', '%{family}\\n%{slant}\\n%{weight}', fontPath], { encoding: 'utf8' });
+    const [family, slant, weight] = out.split('\\n');
+    return { family_name: family || 'Unknown', italic: slant === '100', bold: Number(weight) >= 200 };
+  } catch (e) {
+    return null;
+  }
+};
+`,
+  );
+}
+
+function installLinuxCrashHandler() {
+  const modulePath = path.join(node_modules, 'crash-handler');
+  if (!fs.existsSync(path.join(modulePath, 'package.json'))) return;
+
+  const sourcePath = path.join(
+    projectRoot,
+    'scripts',
+    'linux-crash-handler',
+    'crash-handler-process.cpp',
+  );
+  const binaryPath = path.join(modulePath, 'crash-handler-process');
+  log_info('Building Linux crash-handler-process');
+  executeCmd(
+    `g++ -std=c++17 -O2 -Wall -Wextra -Werror ${shellQuote(sourcePath)} -o ${shellQuote(
+      binaryPath,
+    )}`,
+  );
+
+  const wrapperPath = path.join(projectRoot, 'scripts', 'linux-crash-handler', 'main.js');
+  fs.copyFileSync(wrapperPath, path.join(modulePath, 'main.js'));
+}
+
+async function installLinuxObsStudioNode() {
+  const archive = process.env.SLOBS_OSN_LINUX_ARCHIVE;
+  if (!archive) {
+    log_info(
+      'SLOBS_OSN_LINUX_ARCHIVE is not set; leaving the obs-studio-node placeholder package unchanged.',
+    );
+    return;
+  }
+
+  const fileName = path.basename(archive);
+  const filePath = path.join(process.cwd(), fileName);
+
+  if (/^http:\/\//.test(archive)) {
+    throw new Error('SLOBS_OSN_LINUX_ARCHIVE must use HTTPS, not plain HTTP');
+  }
+
+  if (/^https:\/\//.test(archive)) {
+    log_info(`Downloading ${fileName}`);
+    await downloadFile(archive, filePath);
+  } else {
+    fs.copyFileSync(path.resolve(projectRoot, archive), filePath);
+  }
+
+  sh.rm('-rf', path.join(node_modules, 'obs-studio-node'));
+  log_info(`Installing ${fileName}`);
+  executeCmd(`tar -xzvf ${shellQuote(fileName)}`, { silent: true });
+  sh.rm(fileName);
+
+  if (!fs.existsSync(path.join(node_modules, 'obs-studio-node', 'package.json'))) {
+    throw new Error(`${archive} did not contain an obs-studio-node package`);
+  }
+}
+
 async function runScript() {
   colors.blue('----Streamlabs Desktop native dependecies installation----');
 
@@ -90,6 +200,11 @@ async function runScript() {
       } else {
         throw 'CPU architecture not supported.';
       }
+    } else if (process.platform === 'linux') {
+      if (process.arch !== 'x64') {
+        throw 'CPU architecture not supported.';
+      }
+      os = 'linux64';
     } else {
       throw 'Platform not supported.';
     }
@@ -132,6 +247,12 @@ async function runScript() {
         sh.rm(fileName);
       });
     await Promise.all(promises);
+
+    if (os === 'linux64') {
+      installLinuxFontFallbacks();
+      installLinuxCrashHandler();
+      await installLinuxObsStudioNode();
+    }
 
     if (process.platform === 'win32') {
       sh.cd('../scripts');

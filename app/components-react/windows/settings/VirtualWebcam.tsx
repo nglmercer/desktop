@@ -44,6 +44,7 @@ export function VirtualWebcamSettings() {
   ];
 
   const isInstalled = v.installStatus === EVirtualWebcamPluginInstallStatus.Installed;
+  const isLinux = getOS() === OS.Linux;
 
   const showOutputSelection =
     isInstalled &&
@@ -111,13 +112,22 @@ export function VirtualWebcamSettings() {
       {isInstalled && <ManageVirtualWebcam isRunning={v.running} />}
 
       {/* MANAGE INSTALLATION */}
-      {!isInstalled && (
+      {!isInstalled && !isLinux && (
         <InstallVirtualWebcam
           isUpdate={v.installStatus === EVirtualWebcamPluginInstallStatus.Outdated}
           name={v.outputSelection}
         />
       )}
-      {isInstalled && <UninstallVirtualWebcam />}
+      {!isInstalled && isLinux && (
+        <ObsSettingsSection>
+          <p>
+            {$t(
+              'Linux virtual webcam support requires the v4l2loopback kernel module. Install and load it with your system package manager, then restart Streamlabs Desktop.',
+            )}
+          </p>
+        </ObsSettingsSection>
+      )}
+      {isInstalled && !isLinux && <UninstallVirtualWebcam />}
     </div>
   );
 }

@@ -268,6 +268,7 @@ export class WindowsService extends StatefulService<IWindowsState> {
       const bounds = byOS({
         [OS.Windows]: () => remote.screen.dipToScreenRect(window, window.getBounds()),
         [OS.Mac]: () => window.getBounds(),
+        [OS.Linux]: () => window.getBounds(),
       });
       const currentDisplay = remote.screen.getDisplayMatching(bounds);
       this.UPDATE_SCALE_FACTOR(windowId, currentDisplay.scaleFactor);

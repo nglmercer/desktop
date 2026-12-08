@@ -1,3 +1,53 @@
+// Electron chooses its Linux display backend before this script runs. Re-exec
+// with an explicit backend because OBS preview embedding requires X11/XWayland.
+if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH !== '1') {
+  const requestedPlatform = process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
+  const hasOzonePlatformArg = process.argv.some(arg => arg.startsWith('--ozone-platform='));
+  const hasRemoteDebuggingPort = process.argv.some(arg =>
+    arg.startsWith('--remote-debugging-port'),
+  );
+
+  if (!hasOzonePlatformArg && hasRemoteDebuggingPort) {
+    console.warn(
+      '[linux] Automatic XWayland relaunch is disabled while --remote-debugging-port is present; pass --ozone-platform=x11 explicitly to keep OBS preview embedding functional.',
+    );
+  }
+
+  if (!hasOzonePlatformArg && !hasRemoteDebuggingPort) {
+    const { spawn } = require('child_process');
+    const child = spawn(
+      process.execPath,
+      [`--ozone-platform=${requestedPlatform}`, ...process.argv.slice(1)],
+      {
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          SLOBS_LINUX_OZONE_RELAUNCH: '1',
+          SLOBS_LINUX_OZONE_PARENT_PID: String(process.pid),
+        },
+      },
+    );
+    child.on('error', () => process.exit(1));
+    child.on('exit', (code, signal) => {
+      if (signal) process.kill(process.pid, signal);
+      else process.exit(code || 0);
+    });
+    return;
+  }
+}
+
+if (process.platform === 'linux' && process.env.SLOBS_LINUX_OZONE_RELAUNCH === '1') {
+  const launcherPid = Number(process.env.SLOBS_LINUX_OZONE_PARENT_PID);
+  delete process.env.SLOBS_LINUX_OZONE_RELAUNCH;
+  delete process.env.SLOBS_LINUX_OZONE_PARENT_PID;
+
+  if (Number.isInteger(launcherPid) && launcherPid > 0) {
+    setInterval(() => {
+      if (process.ppid !== launcherPid) process.exit(0);
+    }, 500).unref();
+  }
+}
+
 const appStartTime = Date.now();
 let lastEventTime = 0;
 
@@ -97,6 +147,22 @@ const uuid = require('uuid/v4');
 const semver = require('semver');
 const windowStateKeeper = require('electron-window-state');
 const pid = require('process').pid;
+
+if (process.platform === 'linux') {
+  // Native Wayland cannot pass an embeddable X11 window handle to obs-studio-node.
+  // Default to XWayland so OBS preview embedding keeps working on Wayland desktops.
+  const ozonePlatformArg = process.argv.find(arg => arg.startsWith('--ozone-platform='));
+  const ozonePlatform = ozonePlatformArg
+    ? ozonePlatformArg.slice('--ozone-platform='.length)
+    : process.env.SLOBS_LINUX_OZONE_PLATFORM || 'x11';
+  if (ozonePlatform === 'wayland') process.env.OSN_NIX_PLATFORM = 'wayland';
+
+  if (process.env.SLOBS_LINUX_SOFTWARE_RENDERING !== 'false') {
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+    app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  }
+}
 
 app.commandLine.appendSwitch('force-ui-direction', 'ltr');
 app.commandLine.appendSwitch(
@@ -442,7 +508,13 @@ async function startApp() {
     return;
   }
 
-  const crashHandler = require('crash-handler');
+  let crashHandler = null;
+  try {
+    crashHandler = require('crash-handler');
+  } catch (e) {
+    if (process.platform !== 'linux') throw e;
+    console.warn('crash-handler is unavailable on Linux; crash reporting is disabled');
+  }
   const isDevMode = process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test';
   const crashHandlerLogPath = app.getPath('userData');
 
@@ -464,21 +536,23 @@ async function startApp() {
 
   await bundleUpdater(__dirname);
 
-  crashHandler.startCrashHandler(
-    app.getAppPath(),
-    process.env.SLOBS_VERSION,
-    isDevMode.toString(),
-    crashHandlerLogPath,
-    process.env.IPC_UUID,
-  );
-  crashHandler.registerProcess(pid, false);
+  if (crashHandler) {
+    crashHandler.startCrashHandler(
+      app.getAppPath(),
+      process.env.SLOBS_VERSION,
+      isDevMode.toString(),
+      crashHandlerLogPath,
+      process.env.IPC_UUID,
+    );
+    crashHandler.registerProcess(pid, false);
+  }
 
   ipcMain.on('register-in-crash-handler', (event, arg) => {
-    crashHandler.registerProcess(arg.pid, arg.critical);
+    if (crashHandler) crashHandler.registerProcess(arg.pid, arg.critical);
   });
 
   ipcMain.on('unregister-in-crash-handler', (event, arg) => {
-    crashHandler.unregisterProcess(arg.pid);
+    if (crashHandler) crashHandler.unregisterProcess(arg.pid);
   });
 
   remote.initialize();
@@ -845,7 +919,7 @@ app.on('ready', () => {
     !process.argv.includes('--skip-update') &&
     (process.env.NODE_ENV === 'production' || process.env.SLOBS_FORCE_AUTO_UPDATE)
   ) {
-    // Windows uses our custom update, Mac uses electron-updater
+    // Windows uses our custom updater; macOS and Linux AppImage use electron-updater
     if (process.platform === 'win32') {
       const updateInfo = {
         baseUrl: 'https://slobs-cdn.streamlabs.com',

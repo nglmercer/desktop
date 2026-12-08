@@ -2,6 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const cp = require('child_process');
+const semver = require('semver');
+const pjson = require('../package.json');
+
+const releaseChannel = (() => {
+  const components = semver.prerelease(pjson.version);
+  return components ? components[0] : 'latest';
+})();
 
 const base = {
   appId: 'com.streamlabs.slobs',
@@ -78,7 +85,15 @@ const base = {
     // assistedInstaller.nsh. Requires electron-builder >= 23.0.6.
     removeDefaultUninstallWelcomePage: true,
   },
-  asarUnpack : ["**/node-libuiohook/**", "**/node-fontinfo/**", "**/font-manager/**", "**/game_overlay/**","**/color-picker/**"],
+  asarUnpack: [
+    '**/node-libuiohook/**',
+    '**/node-fontinfo/**',
+    '**/font-manager/**',
+    '**/game_overlay/**',
+    '**/color-picker/**',
+    '**/crash-handler/**',
+    '**/obs-studio-node/**',
+  ],
   publish: {
     provider: 'generic',
     url: 'https://slobs-cdn.streamlabs.com',
@@ -150,6 +165,26 @@ const base = {
         },
       ],
     },
+  },
+  linux: {
+    executableName: 'streamlabs-desktop',
+    icon: 'media/images/icon.png',
+    category: 'AudioVideo',
+    synopsis: 'Live streaming and recording software',
+    description: 'Streamlabs Desktop is live streaming and recording software built on OBS.',
+    target: ['AppImage'],
+    publish: {
+      provider: 'generic',
+      url: 'https://slobs-cdn.streamlabs.com',
+      channel: `desktop-${releaseChannel}`,
+    },
+    extraFiles: [
+      'LICENSE',
+      'AGREEMENT',
+      'LICENSES',
+      'shared-resources/**/*',
+      '!shared-resources/README',
+    ],
   },
   dmg: {
     background: 'media/images/dmg-bg.png',
