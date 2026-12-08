@@ -552,11 +552,15 @@ export class ScenesService extends StatefulService<IScenesState> {
     const { scale, position } = item.transform;
     const displayedWidth = width * scale.x;
     const displayedHeight = height * scale.y;
+
+    // Centering can produce barely negative coordinates from floating point
+    // rounding, which must not be interpreted as cropping
+    const epsilon = 1e-6;
     const isFullyVisible =
-      position.x >= 0 &&
-      position.y >= 0 &&
-      position.x + displayedWidth <= baseWidth &&
-      position.y + displayedHeight <= baseHeight;
+      position.x >= -epsilon &&
+      position.y >= -epsilon &&
+      position.x + displayedWidth <= baseWidth + epsilon &&
+      position.y + displayedHeight <= baseHeight + epsilon;
     if (isFullyVisible) return;
 
     this.fittingLinuxItemIds.add(item.id);
