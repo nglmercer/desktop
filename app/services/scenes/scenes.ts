@@ -408,39 +408,95 @@ export class ScenesService extends StatefulService<IScenesState> {
     'pipewire-window-capture-source',
   ];
 
+  /**
+   * Ids of scene items awaiting the first real dimensions of their Linux capture
+   * source. The pending state is consumed when those dimensions arrive and is
+   * never restored, so renaming or editing the source later cannot resize the
+   * item again.
+   */
+  private pendingLinuxFitItemIds = new Set<string>();
+
   init() {
     if (process.platform !== 'linux') return;
 
+    this.itemAdded.subscribe(item => {
+      this.trackPendingLinuxFitItem(item);
+    });
+
+    this.itemRemoved.subscribe(item => {
+      this.pendingLinuxFitItemIds.delete(item.id);
+    });
+
     this.sourcesService.sourceUpdated.subscribe(source => {
-      this.fitUntouchedLinuxCaptureItems(source);
+      this.fitPendingLinuxCaptureItems(source);
     });
   }
 
   /**
-   * Fit scene items of a Linux capture source to the canvas when its dimensions
-   * first become known, as long as the user has not moved or scaled them yet.
+   * Handle a newly added item of a Linux capture source. When the dimensions
+   * are already known at creation time, the item can be fitted immediately.
+   * Otherwise it is tracked as pending until the first real dimensions arrive.
+   * Items that already carry an explicit transform are excluded so that
+   * restored or deliberately positioned items are never adjusted.
    */
-  private fitUntouchedLinuxCaptureItems(source: ISource) {
+  private trackPendingLinuxFitItem(item: ISceneItem) {
+    const source = this.sourcesService.views.getSource(item.sourceId);
+    if (!source) return;
+    if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
+    if (!this.isUntouchedTransform(item.transform)) return;
+
+    if (source.width && source.height) {
+      const sceneItem = this.views.getScene(item.sceneId)?.getItem(item.id);
+      if (sceneItem) this.fitLinuxCaptureItemIfNeeded(sceneItem, source.width, source.height);
+      return;
+    }
+
+    this.pendingLinuxFitItemIds.add(item.id);
+  }
+
+  /**
+   * Fit pending scene items of a Linux capture source to their canvas when its
+   * dimensions first become known, as long as the user has not moved or scaled
+   * them yet.
+   */
+  private fitPendingLinuxCaptureItems(source: ISource) {
+    if (!this.pendingLinuxFitItemIds.size) return;
     if (!source.width || !source.height) return;
     if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
-
-    const baseWidth = this.videoSettingsService.baseWidth;
-    const baseHeight = this.videoSettingsService.baseHeight;
-    if (!baseWidth || !baseHeight) return;
-
-    // Sources that already fit inside the canvas do not need adjustment. Scaling
-    // them up would be just as surprising as the overflow this fixes.
-    if (source.width <= baseWidth && source.height <= baseHeight) return;
 
     this.views.scenes.forEach(scene => {
       scene.getItems().forEach(item => {
         if (item.sourceId !== source.sourceId) return;
+        if (!this.pendingLinuxFitItemIds.has(item.id)) return;
 
-        const { scale, position } = item.transform;
-        const isUntouched = scale.x === 1 && scale.y === 1 && position.x === 0 && position.y === 0;
-        if (isUntouched) item.fitToScreen();
+        // Consume the pending fit regardless of the outcome
+        this.pendingLinuxFitItemIds.delete(item.id);
+
+        this.fitLinuxCaptureItemIfNeeded(item, source.width, source.height);
       });
     });
+  }
+
+  /**
+   * Fit an item to the canvas of its own display when the source overflows it,
+   * so vertical copies in dual output mode use the vertical canvas. Sources
+   * that already fit inside the canvas are not adjusted: scaling them up would
+   * be just as surprising as the overflow this fixes.
+   */
+  private fitLinuxCaptureItemIfNeeded(item: SceneItem, width: number, height: number) {
+    const display = item.display ?? 'horizontal';
+    const { baseWidth, baseHeight } = this.videoSettingsService.baseResolutions[display];
+    if (!baseWidth || !baseHeight) return;
+
+    if (width <= baseWidth && height <= baseHeight) return;
+    if (!this.isUntouchedTransform(item.transform)) return;
+
+    item.fitToScreen(display);
+  }
+
+  private isUntouchedTransform(transform: ISceneItem['transform']) {
+    const { scale, position } = transform;
+    return scale.x === 1 && scale.y === 1 && position.x === 0 && position.y === 0;
   }
 
   @mutation()
