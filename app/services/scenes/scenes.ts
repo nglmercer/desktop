@@ -409,68 +409,107 @@ export class ScenesService extends StatefulService<IScenesState> {
   ];
 
   /**
-   * Ids of scene items awaiting the first real dimensions of their Linux capture
-   * source. The pending state is consumed when those dimensions arrive and is
-   * never restored, so renaming or editing the source later cannot resize the
-   * item again.
+   * Newly added scene items of Linux capture sources eligible for automatic
+   * fitting, with the last dimensions and transform observed for each one.
+   * An item stays watched while the user has not applied any transform of
+   * their own, so that dimension changes during the initial source
+   * configuration (for example, picking a larger monitor in the properties
+   * dialog) are fitted as well. The first user-applied transform, including
+   * a deliberate reset, ends the automatic fitting for good.
    */
-  private pendingLinuxFitItemIds = new Set<string>();
+  private watchedLinuxFitItems = new Map<
+    string,
+    { width: number; height: number; x: number; y: number; scaleX: number; scaleY: number }
+  >();
 
   init() {
     if (process.platform !== 'linux') return;
 
     this.itemAdded.subscribe(item => {
-      this.trackPendingLinuxFitItem(item);
+      this.trackLinuxFitItem(item);
+    });
+
+    this.itemUpdated.subscribe(item => {
+      this.unwatchTransformedLinuxFitItem(item);
     });
 
     this.itemRemoved.subscribe(item => {
-      this.pendingLinuxFitItemIds.delete(item.id);
+      this.watchedLinuxFitItems.delete(item.id);
     });
 
     this.sourcesService.sourceUpdated.subscribe(source => {
-      this.fitPendingLinuxCaptureItems(source);
+      this.fitWatchedLinuxCaptureItems(source);
     });
   }
 
   /**
    * Handle a newly added item of a Linux capture source. When the dimensions
-   * are already known at creation time, the item can be fitted immediately.
-   * Otherwise it is tracked as pending until the first real dimensions arrive.
-   * Items that already carry an explicit transform are excluded so that
-   * restored or deliberately positioned items are never adjusted.
+   * are already known at creation time, the item can be fitted immediately;
+   * otherwise the fit happens once the first real dimensions arrive. Items
+   * that already carry an explicit transform are excluded so that restored or
+   * deliberately positioned items are never adjusted.
    */
-  private trackPendingLinuxFitItem(item: ISceneItem) {
+  private trackLinuxFitItem(item: ISceneItem) {
     const source = this.sourcesService.views.getSource(item.sourceId);
     if (!source) return;
     if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
     if (!this.isUntouchedTransform(item.transform)) return;
 
-    if (source.width && source.height) {
-      const sceneItem = this.views.getScene(item.sceneId)?.getItem(item.id);
-      if (sceneItem) this.fitLinuxCaptureItemIfNeeded(sceneItem, source.width, source.height);
-      return;
-    }
+    const width = source.width || 0;
+    const height = source.height || 0;
 
-    this.pendingLinuxFitItemIds.add(item.id);
+    this.watchedLinuxFitItems.set(item.id, {
+      width,
+      height,
+      ...this.transformSnapshot(item.transform),
+    });
+
+    if (width && height) {
+      const sceneItem = this.views.getScene(item.sceneId)?.getItem(item.id);
+      if (sceneItem) this.fitLinuxCaptureItemIfNeeded(sceneItem, width, height);
+    }
   }
 
   /**
-   * Fit pending scene items of a Linux capture source to their canvas when its
-   * dimensions first become known, as long as the user has not moved or scaled
-   * them yet.
+   * Ids of items whose transform is currently being applied by the automatic
+   * fit itself, so that the resulting update is not mistaken for a user edit.
    */
-  private fitPendingLinuxCaptureItems(source: ISource) {
-    if (!this.pendingLinuxFitItemIds.size) return;
+  private fittingLinuxItemIds = new Set<string>();
+
+  /**
+   * Stop watching an item once its transform changes, whether the user moved
+   * or scaled it or deliberately reset it. Items never touched by the user
+   * never emit a transform change, so they stay watched.
+   */
+  private unwatchTransformedLinuxFitItem(item: ISceneItem) {
+    if (this.fittingLinuxItemIds.has(item.id)) return;
+    const watched = this.watchedLinuxFitItems.get(item.id);
+    if (!watched) return;
+
+    if (!this.transformMatchesSnapshot(item.transform, watched)) {
+      this.watchedLinuxFitItems.delete(item.id);
+    }
+  }
+
+  /**
+   * Fit watched scene items of a Linux capture source when its dimensions
+   * actually change. Renames and property edits re-emit the same dimensions
+   * and must not trigger the fit again.
+   */
+  private fitWatchedLinuxCaptureItems(source: ISource) {
+    if (!this.watchedLinuxFitItems.size) return;
     if (!source.width || !source.height) return;
     if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
 
     this.views.scenes.forEach(scene => {
       scene.getItems().forEach(item => {
         if (item.sourceId !== source.sourceId) return;
-        if (!this.pendingLinuxFitItemIds.has(item.id)) return;
+        const watched = this.watchedLinuxFitItems.get(item.id);
+        if (!watched) return;
 
-        // Consume the pending fit regardless of the outcome
-        this.pendingLinuxFitItemIds.delete(item.id);
+        if (watched.width === source.width && watched.height === source.height) return;
+        watched.width = source.width;
+        watched.height = source.height;
 
         this.fitLinuxCaptureItemIfNeeded(item, source.width, source.height);
       });
@@ -481,7 +520,10 @@ export class ScenesService extends StatefulService<IScenesState> {
    * Fit an item to the canvas of its own display when the source overflows it,
    * so vertical copies in dual output mode use the vertical canvas. Sources
    * that already fit inside the canvas are not adjusted: scaling them up would
-   * be just as surprising as the overflow this fixes.
+   * be just as surprising as the overflow this fixes. The resulting transform
+   * becomes the new watched snapshot, so further dimension changes during the
+   * initial source configuration are fitted again until the user applies a
+   * transform of their own.
    */
   private fitLinuxCaptureItemIfNeeded(item: SceneItem, width: number, height: number) {
     const display = item.display ?? 'horizontal';
@@ -489,9 +531,37 @@ export class ScenesService extends StatefulService<IScenesState> {
     if (!baseWidth || !baseHeight) return;
 
     if (width <= baseWidth && height <= baseHeight) return;
-    if (!this.isUntouchedTransform(item.transform)) return;
 
-    item.fitToScreen(display);
+    const watched = this.watchedLinuxFitItems.get(item.id);
+    if (!watched) return;
+    if (!this.transformMatchesSnapshot(item.transform, watched)) return;
+
+    this.fittingLinuxItemIds.add(item.id);
+    try {
+      item.fitToScreen(display);
+    } finally {
+      this.fittingLinuxItemIds.delete(item.id);
+    }
+
+    Object.assign(watched, this.transformSnapshot(item.transform));
+  }
+
+  private transformSnapshot(transform: ISceneItem['transform']) {
+    const { scale, position } = transform;
+    return { x: position.x, y: position.y, scaleX: scale.x, scaleY: scale.y };
+  }
+
+  private transformMatchesSnapshot(
+    transform: ISceneItem['transform'],
+    snapshot: { x: number; y: number; scaleX: number; scaleY: number },
+  ) {
+    const { scale, position } = transform;
+    return (
+      scale.x === snapshot.scaleX &&
+      scale.y === snapshot.scaleY &&
+      position.x === snapshot.x &&
+      position.y === snapshot.y
+    );
   }
 
   private isUntouchedTransform(transform: ISceneItem['transform']) {
