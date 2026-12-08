@@ -251,6 +251,8 @@ async function validateRecording(report) {
     hasAudio,
     streamCheckSkipped: !ffprobeAvailable,
   };
+
+  osn.SimpleRecordingFactory.destroy(recording);
 }
 
 async function validateReplayBuffer(report) {
@@ -320,6 +322,9 @@ async function validateReplayBuffer(report) {
     .map(file => ({ file, bytes: fs.statSync(path.join(replayDir, file)).size }))
     .filter(file => file.bytes > 0);
   report.replayBuffer = { ok: files.length > 0, files };
+
+  osn.SimpleReplayBufferFactory.destroy(replayBuffer);
+  osn.SimpleRecordingFactory.destroy(recording);
 }
 
 async function main() {
