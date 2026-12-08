@@ -133,9 +133,20 @@ export class RecordingModeService extends PersistentStatefulService<IRecordingMo
       byOS({
         [OS.Windows]: 'screen_capture',
         [OS.Mac]: 'window_capture',
-        [OS.Linux]: 'xshm_input_v2',
+        [OS.Linux]: this.getLinuxCaptureType(),
       }),
     );
+  }
+
+  /**
+   * X11 capture only sees rootless XWayland content on Wayland sessions, which is
+   * not the real desktop. Wayland sessions must capture through the portal.
+   */
+  private getLinuxCaptureType(): 'xshm_input_v2' | 'pipewire-screen-capture-source' {
+    if (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY) {
+      return 'pipewire-screen-capture-source';
+    }
+    return 'xshm_input_v2';
   }
 
   /**

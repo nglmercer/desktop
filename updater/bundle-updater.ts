@@ -455,6 +455,12 @@ module.exports = async (basePath: string) => {
       });
     });
 
+    // This server only exists to serve source maps in development. Losing the
+    // port (e.g. a second dev instance or another application already bound to
+    // it) must never take down the main process.
+    server.on('error', (error: NodeJS.ErrnoException) => {
+      console.log(`Dev source map server could not listen on port 9000: ${error.message}`);
+    });
     server.listen(9000);
   }
 

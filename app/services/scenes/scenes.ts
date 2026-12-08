@@ -6,7 +6,7 @@ import { TransitionsService } from 'services/transitions';
 import { WindowsService } from 'services/windows';
 import { SelectionService } from 'services/selection';
 import { Scene, SceneItem, TSceneNode, EScaleType, EBlendingMode, EBlendingMethod } from './index';
-import { SourcesService, ISourceAddOptions, TSourceType } from 'services/sources';
+import { SourcesService, ISource, ISourceAddOptions, TSourceType } from 'services/sources';
 import { Inject } from 'services/core/injector';
 import { IVideo, SceneFactory } from '../../../obs-api';
 import { $t } from 'services/i18n';
@@ -15,7 +15,7 @@ import uuid from 'uuid/v4';
 import { DualOutputService } from 'services/dual-output';
 import { orderNodesByDisplay } from 'services/dual-output/node-order';
 import { SceneCollectionsService } from 'services/scene-collections';
-import { TDisplayType } from 'services/settings-v2/video';
+import { TDisplayType, VideoSettingsService } from 'services/settings-v2/video';
 import { InitAfter, ViewHandler } from 'services/core';
 
 export type TSceneNodeModel = ISceneItem | ISceneItemFolder;
@@ -389,6 +389,59 @@ export class ScenesService extends StatefulService<IScenesState> {
   @Inject() private sourcesService: SourcesService;
   @Inject() private transitionsService: TransitionsService;
   @Inject() private selectionService: SelectionService;
+  @Inject() private videoSettingsService: VideoSettingsService;
+
+  /**
+   * Linux capture sources are created with unknown dimensions because the device,
+   * screen, or portal stream is only negotiated afterwards. When the first real
+   * dimensions arrive, an untouched scene item suddenly jumps from nothing to its
+   * native size, which usually overflows the canvas and pushes the editing handles
+   * off screen so the item can no longer be adjusted.
+   */
+  private static readonly linuxDeferredSizeCaptureTypes: TSourceType[] = [
+    'xshm_input',
+    'xshm_input_v2',
+    'xcomposite_input',
+    'v4l2_input',
+    'pipewire-screen-capture-source',
+    'pipewire-desktop-capture-source',
+    'pipewire-window-capture-source',
+  ];
+
+  init() {
+    if (process.platform !== 'linux') return;
+
+    this.sourcesService.sourceUpdated.subscribe(source => {
+      this.fitUntouchedLinuxCaptureItems(source);
+    });
+  }
+
+  /**
+   * Fit scene items of a Linux capture source to the canvas when its dimensions
+   * first become known, as long as the user has not moved or scaled them yet.
+   */
+  private fitUntouchedLinuxCaptureItems(source: ISource) {
+    if (!source.width || !source.height) return;
+    if (!ScenesService.linuxDeferredSizeCaptureTypes.includes(source.type)) return;
+
+    const baseWidth = this.videoSettingsService.baseWidth;
+    const baseHeight = this.videoSettingsService.baseHeight;
+    if (!baseWidth || !baseHeight) return;
+
+    // Sources that already fit inside the canvas do not need adjustment. Scaling
+    // them up would be just as surprising as the overflow this fixes.
+    if (source.width <= baseWidth && source.height <= baseHeight) return;
+
+    this.views.scenes.forEach(scene => {
+      scene.getItems().forEach(item => {
+        if (item.sourceId !== source.sourceId) return;
+
+        const { scale, position } = item.transform;
+        const isUntouched = scale.x === 1 && scale.y === 1 && position.x === 0 && position.y === 0;
+        if (isUntouched) item.fitToScreen();
+      });
+    });
+  }
 
   @mutation()
   private ADD_SCENE(id: string, name: string) {
