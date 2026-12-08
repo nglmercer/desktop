@@ -255,6 +255,112 @@ async function validateRecording(report) {
   osn.SimpleRecordingFactory.destroy(recording);
 }
 
+
+async function validateVaapiRecording(report, encoderType) {
+  const resultKey = `vaapi:${encoderType}`;
+  const recordingDir = path.join(report.workDir, 'vaapi-' + encoderType.replace(/[^a-z0-9]/gi, ''));
+  fs.mkdirSync(recordingDir, { recursive: true });
+
+  const input = osn.InputFactory.create('color_source_v3', `validation-${resultKey}-color`, {
+    width: 320,
+    height: 180,
+    color: 0xff00ff00,
+  });
+  osn.Global.setOutputSource(0, input);
+
+  const recording = osn.SimpleRecordingFactory.create();
+  recording.path = recordingDir;
+  recording.fileFormat = resultKey.replace(/[^a-z0-9-]/gi, '');
+  recording.overwrite = true;
+  recording.quality = 1;
+
+  try {
+    recording.videoEncoder = osn.VideoEncoderFactory.create(encoderType, `validation-${encoderType}`, {
+      rate_control: 'CQP',
+      qp: 23,
+    });
+  } catch (e) {
+    report[resultKey] = { ok: false, error: `encoder creation failed: ${e.message}` };
+    osn.SimpleRecordingFactory.destroy(recording);
+    return;
+  }
+
+  recording.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', `validation-${encoderType}-aac`);
+  recording.audioEncoder.bitrate = 128;
+  recording.streaming = osn.SimpleStreamingFactory.create();
+  recording.video = osn.VideoFactory.create();
+
+  const videoSettings = {
+    fpsNum: 30,
+    fpsDen: 1,
+    baseWidth: 320,
+    baseHeight: 180,
+    outputWidth: 320,
+    outputHeight: 180,
+    outputFormat: 1,
+    colorspace: 2,
+    range: 2,
+    scaleType: 3,
+    fpsType: 1,
+  };
+  recording.video.video = videoSettings;
+  recording.video.legacySettings = videoSettings;
+
+  try {
+    recording.start();
+    await delay(1200);
+    recording.stop();
+    await delay(2000);
+  } catch (e) {
+    report[resultKey] = { ok: false, error: `recording failed: ${e.message}` };
+    osn.SimpleRecordingFactory.destroy(recording);
+    return;
+  }
+
+  const outputFile = recording.lastFile();
+  const outputStats = outputFile && fs.existsSync(outputFile) ? fs.statSync(outputFile) : null;
+  let hasVideo = false;
+  const ffprobeAvailable = !spawnSync('ffprobe', ['-version'], { encoding: 'utf8' }).error;
+
+  if (outputStats && outputStats.size > 0 && ffprobeAvailable) {
+    const probe = spawnSync(
+      'ffprobe',
+      ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', outputFile],
+      { encoding: 'utf8' },
+    );
+    if (probe.status === 0) {
+      const streams = JSON.parse(probe.stdout).streams || [];
+      hasVideo = streams.some(stream => stream.codec_type === 'video');
+    }
+  }
+
+  report[resultKey] = {
+    ok: !!outputStats && outputStats.size > 0 && (!ffprobeAvailable || hasVideo),
+    outputFile,
+    bytes: outputStats ? outputStats.size : 0,
+    hasVideo,
+  };
+
+  osn.SimpleRecordingFactory.destroy(recording);
+}
+
+async function validateVaapiEncoders(report) {
+  // VAAPI hardware encoding is only available on Linux hosts with a working
+  // libva driver. H.264 and HEVC are validated strictly when registered; AV1
+  // encode requires RDNA3-class or newer hardware, so it is informational.
+  const vaapiTypes = ['ffmpeg_vaapi', 'hevc_ffmpeg_vaapi', 'av1_ffmpeg_vaapi'].filter(type =>
+    report.videoEncoderTypes.includes(type),
+  );
+  report.vaapiEncoders = vaapiTypes;
+
+  for (const encoderType of vaapiTypes) {
+    await validateVaapiRecording(report, encoderType);
+  }
+
+  const strictTypes = vaapiTypes.filter(type => type !== 'av1_ffmpeg_vaapi');
+  report.vaapiOk = strictTypes.length > 0 && strictTypes.every(type => report[`vaapi:${type}`].ok);
+}
+
 async function validateReplayBuffer(report) {
   const replayDir = path.join(report.workDir, 'replay');
   fs.mkdirSync(replayDir, { recursive: true });
@@ -429,6 +535,7 @@ async function main() {
     if (missingEncoderTypes.length === 0) {
       await validateRecording(result);
       await validateReplayBuffer(result);
+      await validateVaapiEncoders(result);
     }
 
     result.ok =
@@ -440,7 +547,12 @@ async function main() {
       result.filtersOk &&
       result.transitionsOk &&
       (!result.recording || result.recording.ok) &&
-      (!result.replayBuffer || result.replayBuffer.ok);
+      (!result.replayBuffer || result.replayBuffer.ok) &&
+      // When VAAPI hardware encoders are registered, H.264/HEVC recording
+      // must pass; hosts without VAAPI skip this gate entirely.
+      (!result.vaapiEncoders ||
+        result.vaapiEncoders.filter(type => type !== 'av1_ffmpeg_vaapi').length === 0 ||
+        result.vaapiOk);
     delete result.workDir;
   } catch (e) {
     validationError = e;
