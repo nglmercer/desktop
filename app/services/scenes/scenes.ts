@@ -419,7 +419,19 @@ export class ScenesService extends StatefulService<IScenesState> {
    */
   private watchedLinuxFitItems = new Map<
     string,
-    { width: number; height: number; x: number; y: number; scaleX: number; scaleY: number }
+    {
+      width: number;
+      height: number;
+      x: number;
+      y: number;
+      scaleX: number;
+      scaleY: number;
+      rotation: number;
+      cropTop: number;
+      cropBottom: number;
+      cropLeft: number;
+      cropRight: number;
+    }
   >();
 
   init() {
@@ -518,23 +530,34 @@ export class ScenesService extends StatefulService<IScenesState> {
 
   /**
    * Fit an item to the canvas of its own display when the source overflows it,
-   * so vertical copies in dual output mode use the vertical canvas. Sources
-   * that already fit inside the canvas are not adjusted: scaling them up would
-   * be just as surprising as the overflow this fixes. The resulting transform
-   * becomes the new watched snapshot, so further dimension changes during the
-   * initial source configuration are fitted again until the user applies a
-   * transform of their own.
+   * so vertical copies in dual output mode use the vertical canvas. The check
+   * looks at the displayed rectangle, not the native dimensions: a scale and
+   * position computed for a previous monitor may push the capture outside the
+   * canvas even when the new dimensions would fit on their own. Items fully
+   * visible as they are keep their transform: scaling them up would be just
+   * as surprising as the overflow this fixes. The resulting transform becomes
+   * the new watched snapshot, so further dimension changes during the initial
+   * source configuration are fitted again until the user applies a transform
+   * of their own.
    */
   private fitLinuxCaptureItemIfNeeded(item: SceneItem, width: number, height: number) {
     const display = item.display ?? 'horizontal';
     const { baseWidth, baseHeight } = this.videoSettingsService.baseResolutions[display];
     if (!baseWidth || !baseHeight) return;
 
-    if (width <= baseWidth && height <= baseHeight) return;
-
     const watched = this.watchedLinuxFitItems.get(item.id);
     if (!watched) return;
     if (!this.transformMatchesSnapshot(item.transform, watched)) return;
+
+    const { scale, position } = item.transform;
+    const displayedWidth = width * scale.x;
+    const displayedHeight = height * scale.y;
+    const isFullyVisible =
+      position.x >= 0 &&
+      position.y >= 0 &&
+      position.x + displayedWidth <= baseWidth &&
+      position.y + displayedHeight <= baseHeight;
+    if (isFullyVisible) return;
 
     this.fittingLinuxItemIds.add(item.id);
     try {
@@ -547,20 +570,45 @@ export class ScenesService extends StatefulService<IScenesState> {
   }
 
   private transformSnapshot(transform: ISceneItem['transform']) {
-    const { scale, position } = transform;
-    return { x: position.x, y: position.y, scaleX: scale.x, scaleY: scale.y };
+    const { scale, position, crop, rotation } = transform;
+    return {
+      x: position.x,
+      y: position.y,
+      scaleX: scale.x,
+      scaleY: scale.y,
+      rotation,
+      cropTop: crop.top,
+      cropBottom: crop.bottom,
+      cropLeft: crop.left,
+      cropRight: crop.right,
+    };
   }
 
   private transformMatchesSnapshot(
     transform: ISceneItem['transform'],
-    snapshot: { x: number; y: number; scaleX: number; scaleY: number },
+    snapshot: {
+      x: number;
+      y: number;
+      scaleX: number;
+      scaleY: number;
+      rotation: number;
+      cropTop: number;
+      cropBottom: number;
+      cropLeft: number;
+      cropRight: number;
+    },
   ) {
-    const { scale, position } = transform;
+    const { scale, position, crop, rotation } = transform;
     return (
       scale.x === snapshot.scaleX &&
       scale.y === snapshot.scaleY &&
       position.x === snapshot.x &&
-      position.y === snapshot.y
+      position.y === snapshot.y &&
+      rotation === snapshot.rotation &&
+      crop.top === snapshot.cropTop &&
+      crop.bottom === snapshot.cropBottom &&
+      crop.left === snapshot.cropLeft &&
+      crop.right === snapshot.cropRight
     );
   }
 
